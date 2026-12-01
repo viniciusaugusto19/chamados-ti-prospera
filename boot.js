@@ -5,6 +5,10 @@
   var l = document.createElement("link");
   l.rel = "stylesheet"; l.href = "tema.css";
   document.head.appendChild(l);
+  /* v47: cantos arredondados, sombras e números em destaque (ver visual.css) */
+  var v = document.createElement("link");
+  v.rel = "stylesheet"; v.href = "visual.css";
+  document.head.appendChild(v);
   /* menu lateral recolhido em ícones, lembrado neste navegador */
   var curto = load("ctip.menu", "") === "curto";
   if(curto) document.documentElement.setAttribute("data-menu", "curto");
@@ -90,6 +94,13 @@ $("capQuem").focus();
     t.onload = t.onerror = function(){
       var a = document.createElement("script");
       a.src = "audio.js";
+      /* v47: tempo de atendimento automático com ajuste à mão e revisão da
+         resolução com IA (ver tempo.js) */
+      a.onload = a.onerror = function(){
+        var tp = document.createElement("script");
+        tp.src = "tempo.js";
+        document.body.appendChild(tp);
+      };
       document.body.appendChild(a);
     };
     document.body.appendChild(t);
