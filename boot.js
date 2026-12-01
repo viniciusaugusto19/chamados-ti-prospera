@@ -99,6 +99,13 @@ $("capQuem").focus();
       a.onload = a.onerror = function(){
         var tp = document.createElement("script");
         tp.src = "tempo.js";
+        /* v48: botão do WhatsApp Web com várias conversas e mais dias, e a IA
+           lendo as conversas juntas (ver varias.js) */
+        tp.onload = tp.onerror = function(){
+          var vr = document.createElement("script");
+          vr.src = "varias.js";
+          document.body.appendChild(vr);
+        };
         document.body.appendChild(tp);
       };
       document.body.appendChild(a);
