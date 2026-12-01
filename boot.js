@@ -78,6 +78,15 @@ $("capQuem").focus();
   document.body.appendChild(s);
 })();
 
+/* v49: Parque separado por tipo (notebooks, celulares…) e nomes das opções no
+   lugar dos números quando a leitura falhava (ver segmento.js). Espera o
+   parque.js sozinho. */
+(function(){
+  var s = document.createElement("script");
+  s.src = "segmento.js";
+  document.body.appendChild(s);
+})();
+
 /* v35: Captura com menos trabalho manual: classificação sugerida, canal
    WhatsApp, vários de uma vez e conversa recebida pelo compartilhar do celular
    (ver captura.js). Usa o app.js e o importar.js, que já carregaram. */
