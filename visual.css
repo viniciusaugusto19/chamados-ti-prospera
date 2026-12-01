@@ -1,0 +1,99 @@
+/* ---------------- v47: visual mais arredondado ----------------
+   Por cima do estilo.css e do tema.css (carregado depois deles pelo boot.js).
+   Tirar este arquivo do boot.js volta ao visual da v36.
+   Cantos maiores, mais respiro, sombras suaves, números em destaque, barras em
+   pílula. Vale para a página inteira; nada aqui muda o que a página faz. */
+:root{
+  --r-card:16px; --r-tile:13px; --r-campo:10px;
+  --sombra:0 1px 0 rgba(255,255,255,.03) inset, 0 6px 22px rgba(0,0,0,.28);
+  --sombra-leve:0 1px 0 rgba(255,255,255,.025) inset, 0 2px 8px rgba(0,0,0,.22);
+  --brilho:linear-gradient(180deg, rgba(255,255,255,.025), rgba(255,255,255,0) 60%);
+}
+:root[data-theme="light"]{
+  --sombra:0 1px 2px rgba(16,24,40,.05), 0 8px 24px rgba(16,24,40,.06);
+  --sombra-leve:0 1px 2px rgba(16,24,40,.06);
+  --brilho:none;
+}
+
+/* cartões e blocos */
+.card,.bloco,.tablewrap,.tile-grupo{border-radius:var(--r-card);box-shadow:var(--sombra);background-image:var(--brilho)}
+.card{padding:18px 20px}
+.bloco{padding:16px 18px}
+.card h3,.bloco h3,.tile-grupo h4{letter-spacing:.06em}
+.dash-grid{gap:16px}
+.kpis{gap:16px}
+
+/* campos e botões */
+input[type=text],input[type=datetime-local],input[type=password],select,textarea{border-radius:var(--r-campo)}
+.primary{border-radius:var(--r-campo);box-shadow:0 4px 14px rgba(242,91,32,.25)}
+.primary:disabled{box-shadow:none}
+.ghost,.mini{border-radius:var(--r-campo)}
+.tag{border-radius:999px;padding-left:9px;padding-right:9px}
+.pill{border-radius:999px}
+
+/* contadores do painel */
+.tile-grupo{padding:16px 16px 16px}
+.tile-grupo h4{margin-bottom:12px}
+.tile-linha{gap:10px;grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}
+.tile{border-radius:var(--r-tile);padding:12px 14px 12px 16px;min-height:78px;gap:4px;
+  box-shadow:var(--sombra-leve);transition:transform .12s ease, border-color .12s ease, box-shadow .12s ease}
+.tile::before{left:7px;top:12px;bottom:12px;width:3px;border-radius:3px}
+.tile b{font-size:1.9rem;line-height:1.05}
+.tile:hover{transform:translateY(-1px)}
+.tile.zero{opacity:.5;box-shadow:none}
+.tile.ativo{box-shadow:0 0 0 1px var(--laranja), 0 6px 18px rgba(242,91,32,.18)}
+
+/* abas internas e menu */
+.subtabs button{padding:7px 16px}
+nav.tabs button{border-radius:var(--r-campo)}
+
+/* tabela */
+.tablewrap{overflow:hidden}
+tbody tr{transition:background .1s ease}
+tbody tr:hover{background:var(--surface-2)}
+td.td-tempo{white-space:nowrap}
+.tempo-aj{color:var(--laranja);font-size:.78em;cursor:help}
+
+/* dashboard */
+ul.barras{gap:9px}
+ul.barras .bw{height:10px;border-radius:999px}
+ul.barras .bar{border-radius:999px}
+ul.barras .seg.tempo{background:linear-gradient(90deg, var(--laranja), #F7894F)}
+ul.risco{gap:6px}
+ul.risco li{border-radius:12px;background:var(--surface-2);border-left-width:4px}
+.rel-mapa td{border-radius:7px}
+.kb-card{border-radius:var(--r-tile);box-shadow:var(--sombra-leve)}
+.kb-tempo{margin-top:6px;font-size:.74rem;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* bloco "Horas de atendimento" */
+.tempo-dash{margin-bottom:16px}
+.tempo-cab{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.tempo-cab h3{margin:0}
+.tempo-cab select{width:auto;margin-left:auto}
+.tempo-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.tempo-kpis .tk{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-tile);padding:14px 16px;
+  display:flex;flex-direction:column;gap:6px;box-shadow:var(--sombra-leve)}
+.tempo-kpis .tk:first-child{background:linear-gradient(135deg, rgba(242,91,32,.18), rgba(242,91,32,.04));border-color:rgba(242,91,32,.45)}
+.tempo-kpis .tk span{font-size:.74rem;color:var(--muted)}
+.tempo-kpis .tk b{font-size:1.7rem;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.tempo-grupos{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-bottom:8px}
+.tempo-grupos h4{margin:0 0 10px;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+ul.barras .bn-largo{flex:0 0 auto;min-width:60px;white-space:nowrap;font-weight:600}
+
+/* ficha: tempo de atendimento */
+.tempo-total{font-size:2rem;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:2px 0 4px}
+#tempoEditar{margin-top:10px}
+#tempoEditar summary{cursor:pointer;color:var(--accent);font-size:.82rem}
+.tempo-form{display:flex;align-items:center;gap:6px;margin:10px 0 8px}
+.tempo-form input{width:72px}
+#tempoMotivo{width:100%;margin-bottom:8px}
+.tempo-acoes{display:flex;gap:8px;flex-wrap:wrap}
+
+/* revisão da resolução com IA */
+.rev-ia{margin-top:10px}
+.rev-box{margin-top:10px;border:1px solid rgba(242,91,32,.45);background:var(--accent-soft);border-radius:var(--r-tile);padding:12px 14px}
+.rev-tit{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--laranja);font-weight:700;margin-bottom:6px}
+.rev-txt{white-space:pre-wrap;line-height:1.5;margin-bottom:10px}
+.rev-acoes{display:flex;gap:8px;flex-wrap:wrap}
+
+@media (prefers-reduced-motion: reduce){ .tile,tbody tr{transition:none} .tile:hover{transform:none} }
