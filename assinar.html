@@ -11,18 +11,21 @@
   .as-pag{max-width:860px;margin:0 auto;padding:24px 16px 40px}
   .as-pag h1{font-size:1.25rem;margin:0 0 6px}
   .as-pag .sub{color:var(--muted);margin:0 0 14px;font-size:.92rem}
-  .as-doc{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:72vh;background:#fff}
+  .as-doc{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:60vh;background:#fff}
   .as-doc img{display:block;width:100%;height:auto}
-  .as-doc iframe{display:block;width:100%;height:72vh;border:0}
-  .as-baixar{display:inline-block;margin:8px 0 0;font-size:.88rem}
-  .as-form{margin-top:16px}
-  .as-form label.as-ok{display:flex;gap:9px;align-items:flex-start;margin:12px 0;font-size:.92rem;cursor:pointer}
-  .as-form label.as-ok input{margin-top:3px;width:18px;height:18px;flex:0 0 18px}
-  .as-form input[type=text]{width:100%}
+  .as-doc iframe{display:block;width:100%;height:60vh;border:0}
+  .as-passo{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+  .as-passo h2{font-size:1rem;margin:0 0 8px;display:flex;gap:10px;align-items:center}
+  .as-passo h2 span{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--accent, #F25B20);color:#fff;font-size:.85rem;align-items:center;justify-content:center;flex:0 0 26px}
+  .as-passo ol{margin:8px 0 0;padding-left:20px;font-size:.88rem;line-height:1.5}
+  .as-botoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .as-botoes a.primary,.as-botoes a.ghost{text-decoration:none;display:inline-flex;align-items:center}
+  .as-arq{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin-top:4px;padding:16px;border:2px dashed var(--line);border-radius:12px;width:100%;box-sizing:border-box}
+  .as-arq.sobre{border-color:var(--accent, #F25B20)}
   .as-msg{margin-top:12px;font-size:.92rem}
   .as-nota{font-size:.8rem;color:var(--muted);margin-top:10px}
   .as-via{margin-top:14px}
-  .as-baixar[hidden],.as-via[hidden]{display:none}
+  [hidden]{display:none !important}
 </style>
 </head>
 <body>
@@ -31,21 +34,36 @@
     <h1>Termo de responsabilidade de equipamento</h1>
     <p class="sub" id="asSobre">Carregando o termo…</p>
     <div id="asCorpo" hidden>
-      <div class="as-doc" id="asDoc"></div>
-      <a class="as-baixar" id="asBaixar" href="#" download="termo.pdf" hidden>Baixar o termo em PDF</a>
-      <div class="as-form" id="asForm">
-        <label for="asNome">Para aceitar, digite o seu nome completo</label>
-        <input type="text" id="asNome" autocomplete="name" maxlength="120">
-        <label class="as-ok"><input type="checkbox" id="asLi"> <span>Li o termo de responsabilidade acima e aceito as condições nele descritas.</span></label>
-        <div class="lote-topo"><button class="primary" type="button" id="asAceitar" disabled>Aceitar o termo</button></div>
-        <p class="as-nota">Ao aceitar, registramos a data e a hora, o seu endereço IP e o navegador usado, como comprovante do aceite.
-          O termo aceito, com esse comprovante, fica guardado no cadastro do equipamento na TI, e você baixa a sua via logo depois de aceitar.</p>
+      <div class="as-passo" style="border-top:0;padding-top:0;margin-top:0">
+        <h2><span>1</span>Leia e baixe o termo</h2>
+        <div class="as-doc" id="asDoc"></div>
+        <div class="as-botoes" style="margin-top:10px"><a class="primary" id="asBaixar" href="#" download="termo.pdf">Baixar o termo em PDF</a></div>
+      </div>
+      <div class="as-passo">
+        <h2><span>2</span>Assine no gov.br</h2>
+        <div class="as-botoes"><a class="primary" id="asGov" href="https://assinador.iti.br/assinatura/index.xhtml" target="_blank" rel="noopener">Abrir o assinador gov.br</a></div>
+        <ol>
+          <li>Entre com a sua conta gov.br (precisa ser nível prata ou ouro).</li>
+          <li>Escolha o arquivo do termo que você baixou no passo 1.</li>
+          <li>Posicione a assinatura sobre a linha <b>Assinatura do Funcionário</b> e clique em Assinar (o gov.br manda um código para o app ou por SMS).</li>
+          <li>Baixe o arquivo assinado (o nome costuma terminar em <b>_assinado.pdf</b>) e volte para esta página.</li>
+        </ol>
+      </div>
+      <div class="as-passo">
+        <h2><span>3</span>Envie o termo assinado</h2>
+        <label class="as-arq" id="asArq" for="asArquivo">
+          <span id="asArqTxt">Escolha ou arraste aqui o PDF assinado no gov.br.</span>
+          <input type="file" id="asArquivo" accept="application/pdf,.pdf">
+        </label>
+        <div class="as-botoes" style="margin-top:10px"><button class="primary" type="button" id="asEnviar" disabled>Enviar o termo assinado</button></div>
+        <p class="as-nota">Conferimos a assinatura do gov.br (que é você e que é este termo) e o termo assinado fica guardado no cadastro do equipamento na TI.
+          Não tem conta gov.br prata ou ouro? Fale com a TI.</p>
       </div>
     </div>
     <div class="as-msg" id="asMsg" role="status"></div>
     <div class="as-via" id="asViaCx" hidden>
-      <button class="primary" type="button" id="asVia">Baixar minha via assinada (PDF)</button>
-      <p class="as-nota">A sua via tem o termo com a data e o aceite escritos, e a página do comprovante. Este mesmo link continua abrindo a sua via depois.</p>
+      <button class="primary" type="button" id="asVia">Baixar o termo assinado (PDF)</button>
+      <p class="as-nota">Este mesmo link continua abrindo o termo assinado depois.</p>
     </div>
   </div>
   <p class="hint" style="text-align:center;margin-top:14px">TI Prospera · link individual, não repasse.</p>
@@ -56,7 +74,7 @@
 (function(){
   var token = (/[?&]t=([A-Za-z0-9]{20,64})/.exec(location.search) || [])[1] || "";
   var el = function(id){ return document.getElementById(id); };
-  var sha = "", pdfUrl = "", tentativas = 0;
+  var tentativas = 0, arquivo = null;
   var msg = function(t, ruim){ el("asMsg").textContent = t; el("asMsg").style.color = ruim ? "var(--crit)" : "var(--good)"; };
   function pedir(corpo){
     return fetch(String(SERVIDOR.url).replace(/\/+$/, "") + "/functions/v1/chamados", {
@@ -70,66 +88,80 @@
     for(var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     return URL.createObjectURL(new Blob([u], {type: tipo}));
   }
-  // a via de quem aceitou: vem junto com o aceite ou é pedida ao servidor no clique
+  // o termo assinado: pedido ao servidor no clique (o mesmo arquivo guardado no equipamento)
   var via = null;
   function baixarVia(){
     var a = document.createElement("a"); a.href = via.url; a.download = via.nome;
     document.body.appendChild(a); a.click(); a.remove();
   }
-  function mostrarVia(b64, nome){
-    if(b64) via = {url: blobDe(b64, "application/pdf"), nome: nome || "termo-assinado.pdf"};
-    el("asViaCx").hidden = false;
-  }
   el("asVia").addEventListener("click", function(){
     if(via){ baixarVia(); return; }
-    var b = el("asVia"); b.disabled = true; b.textContent = "Preparando a sua via…";
+    var b = el("asVia"); b.disabled = true; b.textContent = "Preparando…";
     pedir({acao: "termo.via", token: token}).then(function(r){
-      b.disabled = false; b.textContent = "Baixar minha via assinada (PDF)";
-      if(r.st !== 200 || !r.j.pdf){ msg(r.j.erro || "Não consegui montar a sua via agora. Tente de novo daqui a pouco.", true); return; }
-      mostrarVia(r.j.pdf, r.j.nome); baixarVia();
-    }, function(){ b.disabled = false; b.textContent = "Baixar minha via assinada (PDF)"; msg("Sem conexão agora. Tente de novo daqui a pouco.", true); });
+      b.disabled = false; b.textContent = "Baixar o termo assinado (PDF)";
+      if(r.st !== 200 || !r.j.pdf){ msg(r.j.erro || "Não consegui buscar o termo assinado agora. Tente de novo daqui a pouco.", true); return; }
+      via = {url: blobDe(r.j.pdf, "application/pdf"), nome: r.j.nome || "termo-assinado.pdf"}; baixarVia();
+    }, function(){ b.disabled = false; b.textContent = "Baixar o termo assinado (PDF)"; msg("Sem conexão agora. Tente de novo daqui a pouco.", true); });
   });
   function sobre(j){
     return (j.doc_titulo ? j.doc_titulo + " · " : "") + "Equipamento: " + (j.titulo || "#" + j.item) + (j.pessoa_nome ? " · Para: " + j.pessoa_nome : "");
+  }
+  function assinado(texto){
+    el("asCorpo").hidden = true; msg(texto); el("asViaCx").hidden = false;
   }
   function carregar(){
     pedir({acao: "termo.ver", token: token}).then(function(r){
       if(r.st !== 200){ el("asSobre").textContent = r.j.erro || "Não consegui abrir este termo."; return; }
       var j = r.j;
       el("asSobre").textContent = sobre(j);
-      if(j.assinado){ msg("Este termo já foi aceito em " + j.assinado_em + (j.assinado_nome ? " por " + j.assinado_nome : "") + ". Obrigado!"); if(j.via) mostrarVia(); return; }
+      if(j.assinado){
+        assinado("Este termo já foi " + (j.metodo === "govbr" ? "assinado no gov.br" : "aceito") + " em " + j.assinado_em + (j.assinado_nome ? " por " + j.assinado_nome : "") + ". Obrigado!");
+        return;
+      }
       if(!j.pronto){
         if(++tentativas > 24){ el("asSobre").textContent = sobre(j) + " — o termo ainda está sendo preparado. Tente de novo daqui a alguns minutos."; return; }
         el("asSobre").textContent = sobre(j) + " — preparando o termo, só um instante…";
         setTimeout(carregar, 5000); return;
       }
-      sha = j.sha256;
-      pdfUrl = blobDe(j.pdf, "application/pdf");
+      var pdfUrl = blobDe(j.pdf, "application/pdf");
       var doc = el("asDoc");
       if(j.imagem){ var img = document.createElement("img"); img.alt = "Termo de responsabilidade"; img.src = blobDe(j.imagem, j.imagemTipo || "image/png"); doc.appendChild(img); }
       else { var fr = document.createElement("iframe"); fr.title = "Termo de responsabilidade"; fr.src = pdfUrl; doc.appendChild(fr); }
-      var a = el("asBaixar"); a.href = pdfUrl; a.download = (j.doc_titulo || "termo").replace(/[^\w\- ]+/g, "") + ".pdf"; a.hidden = false;
+      var a = el("asBaixar"); a.href = pdfUrl; a.download = (j.doc_titulo || "termo").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") + ".pdf";
+      if(j.govbr) el("asGov").href = j.govbr;
       el("asCorpo").hidden = false;
     }, function(){ el("asSobre").textContent = "Sem conexão agora. Tente de novo daqui a pouco."; });
   }
   if(!token || !SERVIDOR.url){ el("asSobre").textContent = "Este link está incompleto. Peça outro à TI."; return; }
-  var confere = function(){ el("asAceitar").disabled = !(el("asLi").checked && el("asNome").value.trim().split(/\s+/).length >= 2); };
-  el("asNome").addEventListener("input", confere);
-  el("asLi").addEventListener("change", confere);
-  el("asAceitar").addEventListener("click", function(){
-    var b = el("asAceitar");
-    b.disabled = true; b.textContent = "Registrando…"; msg("");
-    pedir({acao: "termo.assinar", token: token, nome: el("asNome").value, aceite: el("asLi").checked, sha256: sha}).then(function(r){
-      if(r.st === 200){
-        el("asForm").hidden = true;
-        msg("Pronto! Seu aceite foi registrado em " + r.j.assinado_em + ". Baixe a sua via assinada abaixo. Obrigado!");
-        el("asBaixar").hidden = true;
-        mostrarVia(r.j.via, r.j.via_nome);
-        return;
-      }
-      msg(r.j.erro || "Não consegui registrar. Tente de novo.", true);
-      b.textContent = "Aceitar o termo"; confere();
-    }, function(){ msg("Sem conexão agora. Tente de novo daqui a pouco.", true); b.textContent = "Aceitar o termo"; confere(); });
+  function escolher(f){
+    arquivo = null; el("asEnviar").disabled = true; msg("");
+    if(!f) return;
+    if(!/\.pdf$/i.test(f.name) && f.type !== "application/pdf"){ el("asArqTxt").textContent = "Escolha o PDF assinado (arquivo .pdf)."; return; }
+    if(f.size > 10 * 1024 * 1024){ el("asArqTxt").textContent = "Arquivo grande demais (máximo 10 MB)."; return; }
+    arquivo = f; el("asArqTxt").textContent = f.name + " (" + Math.round(f.size / 1024) + " KB)"; el("asEnviar").disabled = false;
+  }
+  el("asArquivo").addEventListener("change", function(){ escolher(this.files && this.files[0]); });
+  var caixa = el("asArq");
+  ["dragenter", "dragover"].forEach(function(ev){ caixa.addEventListener(ev, function(e){ e.preventDefault(); caixa.classList.add("sobre"); }); });
+  ["dragleave", "drop"].forEach(function(ev){ caixa.addEventListener(ev, function(e){ e.preventDefault(); caixa.classList.remove("sobre"); }); });
+  caixa.addEventListener("drop", function(e){ escolher(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
+  el("asEnviar").addEventListener("click", function(){
+    if(!arquivo) return;
+    var b = el("asEnviar"); b.disabled = true; b.textContent = "Conferindo a assinatura…"; msg("");
+    var leitor = new FileReader();
+    leitor.onload = function(){
+      var b64 = String(leitor.result || "").replace(/^data:[^,]*,/, "");
+      pedir({acao: "termo.govbr", token: token, conteudo: b64}).then(function(r){
+        b.textContent = "Enviar o termo assinado";
+        if(r.st === 200){
+          assinado("Pronto! Termo assinado no gov.br por " + r.j.nome + " em " + r.j.assinado_em + " e guardado no cadastro do equipamento. Obrigado!");
+          return;
+        }
+        b.disabled = false; msg(r.j.erro || "Não consegui receber o arquivo. Tente de novo.", true);
+      }, function(){ b.disabled = false; b.textContent = "Enviar o termo assinado"; msg("Sem conexão agora. Tente de novo daqui a pouco.", true); });
+    };
+    leitor.onerror = function(){ b.disabled = false; b.textContent = "Enviar o termo assinado"; msg("Não consegui ler o arquivo escolhido.", true); };
+    leitor.readAsDataURL(arquivo);
   });
   carregar();
 })();
