@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Termo de responsabilidade — TI Prospera</title>
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="estilo.css">
+<style>
+  .as-pag{max-width:860px;margin:0 auto;padding:24px 16px 40px}
+  .as-pag h1{font-size:1.25rem;margin:0 0 6px}
+  .as-pag .sub{color:var(--muted);margin:0 0 14px;font-size:.92rem}
+  .as-doc{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:72vh;background:#fff}
+  .as-doc img{display:block;width:100%;height:auto}
+  .as-doc iframe{display:block;width:100%;height:72vh;border:0}
+  .as-baixar{display:inline-block;margin:8px 0 0;font-size:.88rem}
+  .as-form{margin-top:16px}
+  .as-form label.as-ok{display:flex;gap:9px;align-items:flex-start;margin:12px 0;font-size:.92rem;cursor:pointer}
+  .as-form label.as-ok input{margin-top:3px;width:18px;height:18px;flex:0 0 18px}
+  .as-form input[type=text]{width:100%}
+  .as-msg{margin-top:12px;font-size:.92rem}
+  .as-nota{font-size:.8rem;color:var(--muted);margin-top:10px}
+</style>
+</head>
+<body>
+<main class="as-pag">
+  <div class="card">
+    <h1>Termo de responsabilidade de equipamento</h1>
+    <p class="sub" id="asSobre">Carregando o termo…</p>
+    <div id="asCorpo" hidden>
+      <div class="as-doc" id="asDoc"></div>
+      <a class="as-baixar" id="asBaixar" href="#" download="termo.pdf" hidden>Baixar o termo em PDF</a>
+      <div class="as-form" id="asForm">
+        <label for="asNome">Para aceitar, digite o seu nome completo</label>
+        <input type="text" id="asNome" autocomplete="name" maxlength="120">
+        <label class="as-ok"><input type="checkbox" id="asLi"> <span>Li o termo de responsabilidade acima e aceito as condições nele descritas.</span></label>
+        <div class="lote-topo"><button class="primary" type="button" id="asAceitar" disabled>Aceitar o termo</button></div>
+        <p class="as-nota">Ao aceitar, registramos a data e a hora, o seu endereço IP e o navegador usado, como comprovante do aceite.
+          O termo aceito, com esse comprovante, fica guardado no cadastro do equipamento na TI.</p>
+      </div>
+    </div>
+    <div class="as-msg" id="asMsg" role="status"></div>
+  </div>
+  <p class="hint" style="text-align:center;margin-top:14px">TI Prospera · link individual, não repasse.</p>
+</main>
+<script src="config.js"></script>
+<script>
+"use strict";
+(function(){
+  var token = (/[?&]t=([A-Za-z0-9]{20,64})/.exec(location.search) || [])[1] || "";
+  var el = function(id){ return document.getElementById(id); };
+  var sha = "", pdfUrl = "", tentativas = 0;
+  var msg = function(t, ruim){ el("asMsg").textContent = t; el("asMsg").style.color = ruim ? "var(--crit)" : "var(--good)"; };
+  function pedir(corpo){
+    return fetch(String(SERVIDOR.url).replace(/\/+$/, "") + "/functions/v1/chamados", {
+      method: "POST", headers: {"apikey": SERVIDOR.chave, "Content-Type": "application/json"}, body: JSON.stringify(corpo)
+    }).then(function(r){
+      return r.json().then(function(j){ return {st: r.status, j: j || {}}; }, function(){ return {st: r.status, j: {}}; });
+    });
+  }
+  function blobDe(b64, tipo){
+    var bin = atob(b64), u = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([u], {type: tipo}));
+  }
+  function sobre(j){
+    return (j.doc_titulo ? j.doc_titulo + " · " : "") + "Equipamento: " + (j.titulo || "#" + j.item) + (j.pessoa_nome ? " · Para: " + j.pessoa_nome : "");
+  }
+  function carregar(){
+    pedir({acao: "termo.ver", token: token}).then(function(r){
+      if(r.st !== 200){ el("asSobre").textContent = r.j.erro || "Não consegui abrir este termo."; return; }
+      var j = r.j;
+      el("asSobre").textContent = sobre(j);
+      if(j.assinado){ msg("Este termo já foi aceito em " + j.assinado_em + (j.assinado_nome ? " por " + j.assinado_nome : "") + ". Obrigado!"); return; }
+      if(!j.pronto){
+        if(++tentativas > 24){ el("asSobre").textContent = sobre(j) + " — o termo ainda está sendo preparado. Tente de novo daqui a alguns minutos."; return; }
+        el("asSobre").textContent = sobre(j) + " — preparando o termo, só um instante…";
+        setTimeout(carregar, 5000); return;
+      }
+      sha = j.sha256;
+      pdfUrl = blobDe(j.pdf, "application/pdf");
+      var doc = el("asDoc");
+      if(j.imagem){ var img = document.createElement("img"); img.alt = "Termo de responsabilidade"; img.src = blobDe(j.imagem, j.imagemTipo || "image/png"); doc.appendChild(img); }
+      else { var fr = document.createElement("iframe"); fr.title = "Termo de responsabilidade"; fr.src = pdfUrl; doc.appendChild(fr); }
+      var a = el("asBaixar"); a.href = pdfUrl; a.download = (j.doc_titulo || "termo").replace(/[^\w\- ]+/g, "") + ".pdf"; a.hidden = false;
+      el("asCorpo").hidden = false;
+    }, function(){ el("asSobre").textContent = "Sem conexão agora. Tente de novo daqui a pouco."; });
+  }
+  if(!token || !SERVIDOR.url){ el("asSobre").textContent = "Este link está incompleto. Peça outro à TI."; return; }
+  var confere = function(){ el("asAceitar").disabled = !(el("asLi").checked && el("asNome").value.trim().split(/\s+/).length >= 2); };
+  el("asNome").addEventListener("input", confere);
+  el("asLi").addEventListener("change", confere);
+  el("asAceitar").addEventListener("click", function(){
+    var b = el("asAceitar");
+    b.disabled = true; b.textContent = "Registrando…"; msg("");
+    pedir({acao: "termo.assinar", token: token, nome: el("asNome").value, aceite: el("asLi").checked, sha256: sha}).then(function(r){
+      if(r.st === 200){
+        el("asForm").hidden = true;
+        msg("Pronto! Seu aceite foi registrado em " + r.j.assinado_em + ". Você pode baixar o termo pelo link acima. Obrigado!");
+        return;
+      }
+      msg(r.j.erro || "Não consegui registrar. Tente de novo.", true);
+      b.textContent = "Aceitar o termo"; confere();
+    }, function(){ msg("Sem conexão agora. Tente de novo daqui a pouco.", true); b.textContent = "Aceitar o termo"; confere(); });
+  });
+  carregar();
+})();
+</script>
+</body>
+</html>
