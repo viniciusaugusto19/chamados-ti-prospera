@@ -276,3 +276,56 @@ var anxParque = null;
     ".anx-bloco{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}";
   document.head.appendChild(s);
 })();
+
+/* ---------- aviso de versão nova ----------
+   Janela (ou aplicativo instalado) aberta há horas continua com o código de
+   quando abriu, e a novidade "não aparece". A cada 10 minutos, e ao voltar
+   para a aba, a página pergunta ao site (só o cabeçalho, sem baixar) se algum
+   dos seus arquivos mudou; se mudou, mostra um aviso com "Atualizar agora".
+   Não recarrega sozinha: pode haver texto sendo digitado. */
+var VERSAO = {marcas: null, avisou: false, ultima: 0};
+function versaoArquivos(){
+  var l = [];
+  Array.prototype.forEach.call(document.querySelectorAll("script[src], link[rel=stylesheet][href]"), function(e){
+    var u = e.getAttribute("src") || e.getAttribute("href") || "";
+    if(u && !/^https?:/i.test(u) && l.indexOf(u) === -1) l.push(u);
+  });
+  return l;
+}
+function versaoLer(){
+  var arqs = versaoArquivos();
+  return Promise.all(arqs.map(function(a){
+    return fetch(a, {method: "HEAD", cache: "no-store"}).then(function(r){
+      return r.ok ? a + "|" + (r.headers.get("etag") || "") + "|" + (r.headers.get("last-modified") || "") + "|" + (r.headers.get("content-length") || "") : "";
+    }, function(){ return ""; });
+  })).then(function(l){ var m = {}; l.forEach(function(x){ if(x){ var p = x.split("|"); m[p[0]] = x; } }); return m; });
+}
+function versaoConferir(){
+  if(VERSAO.avisou || Date.now() - VERSAO.ultima < 60000) return;
+  VERSAO.ultima = Date.now();
+  versaoLer().then(function(m){
+    if(!VERSAO.marcas){ VERSAO.marcas = m; return; }
+    var mudou = Object.keys(m).some(function(k){ return VERSAO.marcas[k] && VERSAO.marcas[k] !== m[k]; });
+    if(!mudou) return;
+    VERSAO.avisou = true;
+    var d = document.createElement("div");
+    d.id = "versaoNova"; d.setAttribute("role", "status");
+    d.innerHTML = "<span>Há uma versão nova do Chamados TI.</span>" +
+      '<button class="primary" type="button" id="versaoAtualizar">Atualizar agora</button>' +
+      '<button class="ghost" type="button" id="versaoDepois">Depois</button>';
+    document.body.appendChild(d);
+    $("versaoAtualizar").addEventListener("click", function(){ location.reload(); });
+    $("versaoDepois").addEventListener("click", function(){ d.remove(); });
+  });
+}
+(function(){
+  var s = document.createElement("style");
+  s.textContent = "#versaoNova{position:fixed;z-index:9999;right:18px;bottom:18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:440px;" +
+    "padding:12px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--laranja);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:.86rem}" +
+    "#versaoNova span{flex:1 1 180px}";
+  document.head.appendChild(s);
+  /* a primeira leitura espera os arquivos carregados por último entrarem na página */
+  setTimeout(function(){ VERSAO.ultima = 0; versaoConferir(); }, 15000);
+  setInterval(function(){ if(!document.hidden) versaoConferir(); }, 600000);
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden && VERSAO.marcas) versaoConferir(); });
+})();
