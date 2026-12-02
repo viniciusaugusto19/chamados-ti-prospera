@@ -1,15 +1,17 @@
 "use strict";
-/* ---------------- v51: termo de responsabilidade com aceite eletrônico ----------------
+/* ---------------- termo de responsabilidade assinado no gov.br (v51, v53) ----------------
    No editar do equipamento (aba Parque): escolhe o modelo de termo do Bitrix
    (os mesmos do botão Documento de lá), quem vai assinar e o e-mail. O
    servidor gera o termo no Bitrix e devolve um link individual
    (assinar.html?t=...), que vai por e-mail (abre o Outlook com o texto pronto)
-   ou copiado. A pessoa abre, lê, digita o nome e aceita; o servidor guarda as
-   provas e anexa o PDF com a página de comprovante no campo Anexo do
-   equipamento. Aqui aparece a situação de cada termo enviado. */
+   ou copiado. A pessoa baixa o termo, assina no gov.br e devolve o PDF
+   assinado pelo link; o servidor confere a assinatura e anexa o arquivo no
+   campo Anexo do equipamento. Aqui aparece a situação de cada termo enviado. */
 
 var TRM = {modelos: null, carregando: null, erro: "", lista: {}, item: null};
 var TRM_MODELO_K = "ctip.termoModelo";
+/* v53: o termo é assinado no gov.br (assinador do ITI) e devolvido pela página do link */
+var TRM_GOVBR = "https://assinador.iti.br/assinatura/index.xhtml", TRM_VALIDAR = "https://validar.iti.gov.br/";
 
 function trmLink(token){ return location.origin + location.pathname.replace(/[^/]*$/, "") + "assinar.html?t=" + token; }
 function trmData(iso){
@@ -48,8 +50,11 @@ function trmMailto(t, it){
   var equip = (it ? invNome(it) + (it.serie ? " (S/N " + it.serie + ")" : "") : (t.titulo || "equipamento"));
   var corpo = "Olá, " + primeiro + "!\n\n" +
     "Segue o termo de responsabilidade do equipamento " + equip + ", que está com você.\n\n" +
-    "Abra o link, leia o termo e confirme o aceite digitando o seu nome:\n" + trmLink(t.token) + "\n\n" +
-    "O link é só seu e vale por 30 dias para o aceite. Depois de aceitar, o mesmo link abre a sua via assinada, com o comprovante. Qualquer dúvida, fale com a TI.\n\n" + eu;
+    "A assinatura é pelo gov.br (precisa de conta gov.br nível prata ou ouro). É só seguir os 3 passos da página:\n" + trmLink(t.token) + "\n\n" +
+    "1. Leia e baixe o termo em PDF.\n" +
+    "2. Assine no assinador do gov.br (" + TRM_GOVBR + "), com a assinatura sobre a linha \"Assinatura do Funcionário\", e baixe o arquivo assinado.\n" +
+    "3. Volte à página do link e envie o arquivo assinado.\n\n" +
+    "O link é só seu e vale por 30 dias. Depois de assinado, o mesmo link abre o termo assinado. Qualquer dúvida, fale com a TI.\n\n" + eu;
   return "mailto:" + encodeURIComponent(t.pessoa_email) + "?subject=" + encodeURIComponent("Termo de responsabilidade - " + equip) + "&body=" + encodeURIComponent(corpo);
 }
 /* v52: a via assinada para quem aceitou (o mesmo link, que depois do aceite abre a via) */
@@ -73,10 +78,11 @@ function trmCopiar(texto){
 }
 function trmSituacao(t){
   if(t.cancelado_em) return ["neutral", "cancelado"];
-  if(t.assinado_em && t.anexado_em) return ["ok", "aceito em " + trmData(t.assinado_em) + " · anexado ao equipamento"];
+  if(t.assinado_em && t.metodo === "govbr") return ["ok", "assinado no gov.br em " + trmData(t.assinado_em) + " · anexado ao equipamento"];
+  if(t.assinado_em && t.anexado_em) return ["ok", "aceito em " + trmData(t.assinado_em) + " (aceite simples) · anexado ao equipamento"];
   if(t.assinado_em) return ["crit", "aceito em " + trmData(t.assinado_em) + " · falta anexar" + (t.erro ? ": " + t.erro : "")];
-  if(t.vencido) return ["warn", "link vencido sem aceite"];
-  if(t.visto_em) return ["warn", "aberto em " + trmData(t.visto_em) + ", ainda sem aceite"];
+  if(t.vencido) return ["warn", "link vencido sem assinatura"];
+  if(t.visto_em) return ["warn", "aberto em " + trmData(t.visto_em) + ", ainda sem assinatura"];
   return ["neutral", "aguardando a pessoa abrir"];
 }
 function trmPintarLista(){
@@ -92,12 +98,14 @@ function trmPintarLista(){
       '<span class="hint" style="margin:0">enviado ' + esc(trmData(t.criado_em)) + (t.criado_nome ? " por " + esc(String(t.criado_nome).split(" ")[0]) : "") + "</span>" +
       (aberto ? '<button type="button" class="mini" data-trm-mail="' + t.id + '">e-mail</button><button type="button" class="mini" data-trm-copia="' + t.id + '">copiar link</button>' +
         '<button type="button" class="mini" data-trm-cancela="' + t.id + '">cancelar</button>' : "") +
-      (t.assinado_em ? '<button type="button" class="mini" data-trm-ver="' + t.id + '">ver termo aceito</button>' +
-        '<button type="button" class="mini" data-trm-via="' + t.id + '" title="Abre o Outlook com o link da via assinada para ' + esc(t.pessoa_email) + '">mandar via</button>' : "") +
+      (t.assinado_em ? '<button type="button" class="mini" data-trm-ver="' + t.id + '">' + trmRotuloVer(t) + '</button>' : "") +
+      (t.assinado_em && t.metodo === "govbr" ? '<a class="mini" href="' + TRM_VALIDAR + '" target="_blank" rel="noopener" title="Abra o termo assinado, baixe e envie no validador oficial do ITI">validar no ITI</a>' : "") +
+      (t.assinado_em && t.metodo !== "govbr" ? '<button type="button" class="mini" data-trm-via="' + t.id + '" title="Abre o Outlook com o link da via assinada para ' + esc(t.pessoa_email) + '">mandar via</button>' : "") +
       (t.assinado_em && !t.anexado_em ? '<button type="button" class="mini" data-trm-anexa="' + t.id + '">anexar de novo</button>' : "") +
       "</div></li>";
   }).join("");
 }
+function trmRotuloVer(t){ return t.metodo === "govbr" ? "ver termo assinado" : "ver termo aceito"; }
 function trmCarregarLista(id){
   return acPedir({acao: "termo.listar", item: Number(id)}).then(function(j){
     TRM.lista[id] = j.termos || []; trmPintarLista();
@@ -106,7 +114,7 @@ function trmCarregarLista(id){
 /* abre o termo aceito numa aba nova (a aba abre já no clique, para o navegador não bloquear) */
 function trmVer(t, botao){
   var w = window.open("", "_blank");
-  if(w) try{ w.document.write('<p style="font:14px sans-serif;padding:20px">Abrindo o termo aceito…</p>'); }catch(x){}
+  if(w) try{ w.document.write('<p style="font:14px sans-serif;padding:20px">Abrindo o termo…</p>'); }catch(x){}
   botao.disabled = true; botao.textContent = "abrindo…";
   acPedir({acao: "termo.pdf", id: t.id}).then(function(j){
     var bin = atob(j.pdf), u = new Uint8Array(bin.length);
@@ -115,7 +123,7 @@ function trmVer(t, botao){
     if(w && !w.closed) w.location.href = url;
     else { var a = document.createElement("a"); a.href = url; a.download = j.nome || "termo-assinado.pdf"; document.body.appendChild(a); a.click(); a.remove(); }
     if(j.origem === "refeito") toast("Este termo foi montado de novo a partir do Bitrix, com o mesmo comprovante do aceite.");
-  }, function(e){ if(w && !w.closed) w.close(); toast("Não consegui abrir o termo: " + e.message); }).then(function(){ botao.disabled = false; botao.textContent = "ver termo aceito"; });
+  }, function(e){ if(w && !w.closed) w.close(); toast("Não consegui abrir o termo: " + e.message); }).then(function(){ botao.disabled = false; botao.textContent = trmRotuloVer(t); });
 }
 function trmAchar(id){
   var l = TRM.item ? TRM.lista[TRM.item.id] || [] : [];
@@ -124,9 +132,11 @@ function trmAchar(id){
 function trmBloco(it){
   var d = document.createElement("div");
   d.className = "trm-bloco"; d.id = "trmBloco";
-  d.innerHTML = '<h4 style="margin:0 0 4px">Termo de responsabilidade para assinar</h4>' +
-    '<div class="hint" style="margin:0 0 10px">Gera o termo pelo modelo do Bitrix e manda um link para a pessoa ler e aceitar. ' +
-      "Quando ela aceita, o termo com o comprovante entra sozinho no campo Anexo deste equipamento.</div>" +
+  d.innerHTML = '<h4 style="margin:0 0 4px">Termo de responsabilidade para assinar no gov.br</h4>' +
+    '<div class="hint" style="margin:0 0 6px">Gera o termo pelo modelo do Bitrix e manda um link para a pessoa baixar, assinar no gov.br e devolver. ' +
+      "Quando ela devolve, a assinatura é conferida (gov.br, a pessoa certa, este termo) e o arquivo assinado entra sozinho no campo Anexo deste equipamento.</div>" +
+    '<div class="trm-atalhos"><a href="' + TRM_GOVBR + '" target="_blank" rel="noopener">Abrir o assinador gov.br</a>' +
+      '<a href="' + TRM_VALIDAR + '" target="_blank" rel="noopener">Validar uma assinatura no ITI</a></div>' +
     '<div class="grid g2">' +
       '<div class="field"><label for="trmModelo">Modelo do termo</label><select id="trmModelo"><option value="">Carregando…</option></select></div>' +
       '<div class="field"><label for="trmPessoa">Quem vai assinar</label><input type="text" id="trmPessoa" list="colabsLista" autocomplete="off" placeholder="Nome completo"></div>' +
@@ -178,7 +188,7 @@ function trmMontar(it){
       var t = {id: 0, token: j.token, pessoa_nome: nome, pessoa_email: email.toLowerCase(), titulo: invNome(it)};
       var f = $("trmFeito");
       f.hidden = false;
-      f.innerHTML = "<div><b>" + esc(j.doc_titulo || "Termo") + "</b> gerado. O link vale por " + (j.expira_dias || 30) + " dias.</div>" +
+      f.innerHTML = "<div><b>" + esc(j.doc_titulo || "Termo") + "</b> gerado. O link vale por " + (j.expira_dias || 30) + " dias; a pessoa assina no gov.br e devolve por ele.</div>" +
         '<div class="trm-link">' + esc(trmLink(j.token)) + "</div>" +
         '<div class="lote-topo" style="margin:8px 0 0"><button class="primary" type="button" id="trmMandar">Abrir e-mail no Outlook</button>' +
         '<button class="ghost" type="button" id="trmCopiar">Copiar link</button></div>';
@@ -226,6 +236,7 @@ function trmMontar(it){
     ".trm-feito{margin:10px 0 0;padding:12px 14px;border:1px solid var(--good);border-radius:var(--r-tile, 12px);background:var(--surface-2)}" +
     ".trm-link{font-family:ui-monospace,Consolas,monospace;font-size:.78rem;word-break:break-all;color:var(--muted);margin-top:4px}" +
     ".trm-cab{display:flex;align-items:center;gap:10px;margin:14px 0 6px}" +
+    ".trm-atalhos{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 10px;font-size:.84rem}.trm-atalhos a{color:var(--accent);font-weight:600}.trm-l2 a.mini{text-decoration:none;display:inline-flex;align-items:center}" +
     ".trm-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}" +
     ".trm-lista li{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}" +
     ".trm-l1{font-size:.84rem}.trm-mail{color:var(--muted);font-size:.78rem}" +
