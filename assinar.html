@@ -21,6 +21,8 @@
   .as-form input[type=text]{width:100%}
   .as-msg{margin-top:12px;font-size:.92rem}
   .as-nota{font-size:.8rem;color:var(--muted);margin-top:10px}
+  .as-via{margin-top:14px}
+  .as-baixar[hidden],.as-via[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -37,10 +39,14 @@
         <label class="as-ok"><input type="checkbox" id="asLi"> <span>Li o termo de responsabilidade acima e aceito as condições nele descritas.</span></label>
         <div class="lote-topo"><button class="primary" type="button" id="asAceitar" disabled>Aceitar o termo</button></div>
         <p class="as-nota">Ao aceitar, registramos a data e a hora, o seu endereço IP e o navegador usado, como comprovante do aceite.
-          O termo aceito, com esse comprovante, fica guardado no cadastro do equipamento na TI.</p>
+          O termo aceito, com esse comprovante, fica guardado no cadastro do equipamento na TI, e você baixa a sua via logo depois de aceitar.</p>
       </div>
     </div>
     <div class="as-msg" id="asMsg" role="status"></div>
+    <div class="as-via" id="asViaCx" hidden>
+      <button class="primary" type="button" id="asVia">Baixar minha via assinada (PDF)</button>
+      <p class="as-nota">A sua via tem o termo com a data e o aceite escritos, e a página do comprovante. Este mesmo link continua abrindo a sua via depois.</p>
+    </div>
   </div>
   <p class="hint" style="text-align:center;margin-top:14px">TI Prospera · link individual, não repasse.</p>
 </main>
@@ -64,6 +70,25 @@
     for(var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     return URL.createObjectURL(new Blob([u], {type: tipo}));
   }
+  // a via de quem aceitou: vem junto com o aceite ou é pedida ao servidor no clique
+  var via = null;
+  function baixarVia(){
+    var a = document.createElement("a"); a.href = via.url; a.download = via.nome;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function mostrarVia(b64, nome){
+    if(b64) via = {url: blobDe(b64, "application/pdf"), nome: nome || "termo-assinado.pdf"};
+    el("asViaCx").hidden = false;
+  }
+  el("asVia").addEventListener("click", function(){
+    if(via){ baixarVia(); return; }
+    var b = el("asVia"); b.disabled = true; b.textContent = "Preparando a sua via…";
+    pedir({acao: "termo.via", token: token}).then(function(r){
+      b.disabled = false; b.textContent = "Baixar minha via assinada (PDF)";
+      if(r.st !== 200 || !r.j.pdf){ msg(r.j.erro || "Não consegui montar a sua via agora. Tente de novo daqui a pouco.", true); return; }
+      mostrarVia(r.j.pdf, r.j.nome); baixarVia();
+    }, function(){ b.disabled = false; b.textContent = "Baixar minha via assinada (PDF)"; msg("Sem conexão agora. Tente de novo daqui a pouco.", true); });
+  });
   function sobre(j){
     return (j.doc_titulo ? j.doc_titulo + " · " : "") + "Equipamento: " + (j.titulo || "#" + j.item) + (j.pessoa_nome ? " · Para: " + j.pessoa_nome : "");
   }
@@ -72,7 +97,7 @@
       if(r.st !== 200){ el("asSobre").textContent = r.j.erro || "Não consegui abrir este termo."; return; }
       var j = r.j;
       el("asSobre").textContent = sobre(j);
-      if(j.assinado){ msg("Este termo já foi aceito em " + j.assinado_em + (j.assinado_nome ? " por " + j.assinado_nome : "") + ". Obrigado!"); return; }
+      if(j.assinado){ msg("Este termo já foi aceito em " + j.assinado_em + (j.assinado_nome ? " por " + j.assinado_nome : "") + ". Obrigado!"); if(j.via) mostrarVia(); return; }
       if(!j.pronto){
         if(++tentativas > 24){ el("asSobre").textContent = sobre(j) + " — o termo ainda está sendo preparado. Tente de novo daqui a alguns minutos."; return; }
         el("asSobre").textContent = sobre(j) + " — preparando o termo, só um instante…";
@@ -97,7 +122,9 @@
     pedir({acao: "termo.assinar", token: token, nome: el("asNome").value, aceite: el("asLi").checked, sha256: sha}).then(function(r){
       if(r.st === 200){
         el("asForm").hidden = true;
-        msg("Pronto! Seu aceite foi registrado em " + r.j.assinado_em + ". Você pode baixar o termo pelo link acima. Obrigado!");
+        msg("Pronto! Seu aceite foi registrado em " + r.j.assinado_em + ". Baixe a sua via assinada abaixo. Obrigado!");
+        el("asBaixar").hidden = true;
+        mostrarVia(r.j.via, r.j.via_nome);
         return;
       }
       msg(r.j.erro || "Não consegui registrar. Tente de novo.", true);
