@@ -95,6 +95,14 @@ $("capQuem").focus();
   document.body.appendChild(s);
 })();
 
+/* v51: termo de responsabilidade com aceite eletrônico (Parque › editar), com a
+   página pública assinar.html. Espera o anexar.js (ver termos.js). */
+(function(){
+  var s = document.createElement("script");
+  s.src = "termos.js";
+  document.body.appendChild(s);
+})();
+
 /* v35: Captura com menos trabalho manual: classificação sugerida, canal
    WhatsApp, vários de uma vez e conversa recebida pelo compartilhar do celular
    (ver captura.js). Usa o app.js e o importar.js, que já carregaram. */
