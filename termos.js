@@ -81,6 +81,7 @@ function trmPintarLista(){
       '<span class="hint" style="margin:0">enviado ' + esc(trmData(t.criado_em)) + (t.criado_nome ? " por " + esc(String(t.criado_nome).split(" ")[0]) : "") + "</span>" +
       (aberto ? '<button type="button" class="mini" data-trm-mail="' + t.id + '">e-mail</button><button type="button" class="mini" data-trm-copia="' + t.id + '">copiar link</button>' +
         '<button type="button" class="mini" data-trm-cancela="' + t.id + '">cancelar</button>' : "") +
+      (t.assinado_em ? '<button type="button" class="mini" data-trm-ver="' + t.id + '">ver termo aceito</button>' : "") +
       (t.assinado_em && !t.anexado_em ? '<button type="button" class="mini" data-trm-anexa="' + t.id + '">anexar de novo</button>' : "") +
       "</div></li>";
   }).join("");
@@ -89,6 +90,20 @@ function trmCarregarLista(id){
   return acPedir({acao: "termo.listar", item: Number(id)}).then(function(j){
     TRM.lista[id] = j.termos || []; trmPintarLista();
   }, function(e){ var ul = $("trmLista"); if(ul) ul.innerHTML = '<li class="hint" style="color:var(--crit)">Não consegui ler os termos: ' + esc(e.message) + "</li>"; });
+}
+/* abre o termo aceito numa aba nova (a aba abre já no clique, para o navegador não bloquear) */
+function trmVer(t, botao){
+  var w = window.open("", "_blank");
+  if(w) try{ w.document.write('<p style="font:14px sans-serif;padding:20px">Abrindo o termo aceito…</p>'); }catch(x){}
+  botao.disabled = true; botao.textContent = "abrindo…";
+  acPedir({acao: "termo.pdf", id: t.id}).then(function(j){
+    var bin = atob(j.pdf), u = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([u], {type: "application/pdf"}));
+    if(w && !w.closed) w.location.href = url;
+    else { var a = document.createElement("a"); a.href = url; a.download = j.nome || "termo-assinado.pdf"; document.body.appendChild(a); a.click(); a.remove(); }
+    if(j.origem === "refeito") toast("Este é o termo montado de novo com o mesmo comprovante; o arquivo anexado ao equipamento tem o mesmo conteúdo.");
+  }, function(e){ if(w && !w.closed) w.close(); toast("Não consegui abrir o termo: " + e.message); }).then(function(){ botao.disabled = false; botao.textContent = "ver termo aceito"; });
 }
 function trmAchar(id){
   var l = TRM.item ? TRM.lista[TRM.item.id] || [] : [];
@@ -163,9 +178,10 @@ function trmMontar(it){
   $("trmAtualizar").addEventListener("click", function(){ trmCarregarLista(it.id); });
   $("trmLista").addEventListener("click", function(e){
     var g = function(n){ return e.target.getAttribute && e.target.getAttribute(n); };
-    var t = trmAchar(g("data-trm-mail") || g("data-trm-copia") || g("data-trm-cancela") || g("data-trm-anexa"));
+    var t = trmAchar(g("data-trm-mail") || g("data-trm-copia") || g("data-trm-cancela") || g("data-trm-anexa") || g("data-trm-ver"));
     if(!t) return;
-    if(g("data-trm-mail")) trmAbrirEmail(t, it);
+    if(g("data-trm-ver")) trmVer(t, e.target);
+    else if(g("data-trm-mail")) trmAbrirEmail(t, it);
     else if(g("data-trm-copia")) trmCopiar(trmLink(t.token));
     else if(g("data-trm-cancela")){
       if(e.target.getAttribute("data-certeza") !== "1"){ e.target.setAttribute("data-certeza", "1"); e.target.textContent = "cancelar mesmo?"; return; }
