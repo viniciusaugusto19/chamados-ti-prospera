@@ -49,11 +49,22 @@ function trmMailto(t, it){
   var corpo = "Olá, " + primeiro + "!\n\n" +
     "Segue o termo de responsabilidade do equipamento " + equip + ", que está com você.\n\n" +
     "Abra o link, leia o termo e confirme o aceite digitando o seu nome:\n" + trmLink(t.token) + "\n\n" +
-    "O link é só seu e vale por 30 dias. Qualquer dúvida, fale com a TI.\n\n" + eu;
+    "O link é só seu e vale por 30 dias para o aceite. Depois de aceitar, o mesmo link abre a sua via assinada, com o comprovante. Qualquer dúvida, fale com a TI.\n\n" + eu;
   return "mailto:" + encodeURIComponent(t.pessoa_email) + "?subject=" + encodeURIComponent("Termo de responsabilidade - " + equip) + "&body=" + encodeURIComponent(corpo);
 }
-function trmAbrirEmail(t, it){
-  var a = document.createElement("a"); a.href = trmMailto(t, it); a.style.display = "none";
+/* v52: a via assinada para quem aceitou (o mesmo link, que depois do aceite abre a via) */
+function trmMailtoVia(t, it){
+  var primeiro = String(t.pessoa_nome || "").split(" ")[0];
+  var eu = (typeof acEu !== "undefined" && acEu && acEu.nome) || "Equipe de TI";
+  var equip = (it ? invNome(it) + (it.serie ? " (S/N " + it.serie + ")" : "") : (t.titulo || "equipamento"));
+  var corpo = "Olá, " + primeiro + "!\n\n" +
+    "Segue a sua via do termo de responsabilidade do equipamento " + equip + ", aceito em " + trmData(t.assinado_em) + ".\n\n" +
+    "Para baixar o PDF assinado, com o comprovante do aceite, abra o link e clique em \"Baixar minha via assinada\":\n" + trmLink(t.token) + "\n\n" +
+    "Guarde o arquivo. Qualquer dúvida, fale com a TI.\n\n" + eu;
+  return "mailto:" + encodeURIComponent(t.pessoa_email) + "?subject=" + encodeURIComponent("Sua via do termo de responsabilidade - " + equip) + "&body=" + encodeURIComponent(corpo);
+}
+function trmAbrirEmail(t, it, via){
+  var a = document.createElement("a"); a.href = via ? trmMailtoVia(t, it) : trmMailto(t, it); a.style.display = "none";
   document.body.appendChild(a); a.click(); a.remove();
 }
 function trmCopiar(texto){
@@ -81,7 +92,8 @@ function trmPintarLista(){
       '<span class="hint" style="margin:0">enviado ' + esc(trmData(t.criado_em)) + (t.criado_nome ? " por " + esc(String(t.criado_nome).split(" ")[0]) : "") + "</span>" +
       (aberto ? '<button type="button" class="mini" data-trm-mail="' + t.id + '">e-mail</button><button type="button" class="mini" data-trm-copia="' + t.id + '">copiar link</button>' +
         '<button type="button" class="mini" data-trm-cancela="' + t.id + '">cancelar</button>' : "") +
-      (t.assinado_em ? '<button type="button" class="mini" data-trm-ver="' + t.id + '">ver termo aceito</button>' : "") +
+      (t.assinado_em ? '<button type="button" class="mini" data-trm-ver="' + t.id + '">ver termo aceito</button>' +
+        '<button type="button" class="mini" data-trm-via="' + t.id + '" title="Abre o Outlook com o link da via assinada para ' + esc(t.pessoa_email) + '">mandar via</button>' : "") +
       (t.assinado_em && !t.anexado_em ? '<button type="button" class="mini" data-trm-anexa="' + t.id + '">anexar de novo</button>' : "") +
       "</div></li>";
   }).join("");
@@ -102,7 +114,7 @@ function trmVer(t, botao){
     var url = URL.createObjectURL(new Blob([u], {type: "application/pdf"}));
     if(w && !w.closed) w.location.href = url;
     else { var a = document.createElement("a"); a.href = url; a.download = j.nome || "termo-assinado.pdf"; document.body.appendChild(a); a.click(); a.remove(); }
-    if(j.origem === "refeito") toast("Este é o termo montado de novo com o mesmo comprovante; o arquivo anexado ao equipamento tem o mesmo conteúdo.");
+    if(j.origem === "refeito") toast("Este termo foi montado de novo a partir do Bitrix, com o mesmo comprovante do aceite.");
   }, function(e){ if(w && !w.closed) w.close(); toast("Não consegui abrir o termo: " + e.message); }).then(function(){ botao.disabled = false; botao.textContent = "ver termo aceito"; });
 }
 function trmAchar(id){
@@ -178,9 +190,10 @@ function trmMontar(it){
   $("trmAtualizar").addEventListener("click", function(){ trmCarregarLista(it.id); });
   $("trmLista").addEventListener("click", function(e){
     var g = function(n){ return e.target.getAttribute && e.target.getAttribute(n); };
-    var t = trmAchar(g("data-trm-mail") || g("data-trm-copia") || g("data-trm-cancela") || g("data-trm-anexa") || g("data-trm-ver"));
+    var t = trmAchar(g("data-trm-mail") || g("data-trm-copia") || g("data-trm-cancela") || g("data-trm-anexa") || g("data-trm-ver") || g("data-trm-via"));
     if(!t) return;
     if(g("data-trm-ver")) trmVer(t, e.target);
+    else if(g("data-trm-via")) trmAbrirEmail(t, it, true);
     else if(g("data-trm-mail")) trmAbrirEmail(t, it);
     else if(g("data-trm-copia")) trmCopiar(trmLink(t.token));
     else if(g("data-trm-cancela")){
