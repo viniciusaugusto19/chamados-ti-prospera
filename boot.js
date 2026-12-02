@@ -87,6 +87,14 @@ $("capQuem").focus();
   document.body.appendChild(s);
 })();
 
+/* v50: anexar imagem no chamado (Documentar) e termo assinado no equipamento
+   (Parque › editar). Grava pelo servidor (ver anexar.js). Espera o segmento.js. */
+(function(){
+  var s = document.createElement("script");
+  s.src = "anexar.js";
+  document.body.appendChild(s);
+})();
+
 /* v35: Captura com menos trabalho manual: classificação sugerida, canal
    WhatsApp, vários de uma vez e conversa recebida pelo compartilhar do celular
    (ver captura.js). Usa o app.js e o importar.js, que já carregaram. */
