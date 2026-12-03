@@ -129,6 +129,18 @@ $("capQuem").focus();
         tp.onload = tp.onerror = function(){
           var vr = document.createElement("script");
           vr.src = "varias.js";
+          /* v55: mais usos da IA grátis (ia2.js) e a aba Conhecimento, a base
+             de conhecimento (conhecimento.js) */
+          vr.onload = vr.onerror = function(){
+            var i2 = document.createElement("script");
+            i2.src = "ia2.js";
+            i2.onload = i2.onerror = function(){
+              var kb = document.createElement("script");
+              kb.src = "conhecimento.js";
+              document.body.appendChild(kb);
+            };
+            document.body.appendChild(i2);
+          };
           document.body.appendChild(vr);
         };
         document.body.appendChild(tp);
