@@ -1,4 +1,11 @@
 "use strict";
+/* v56: fundo vivo (canvas animado atrás da página, ver fundo.js) */
+(function(){
+  var s = document.createElement("script");
+  s.src = "fundo.js";
+  document.body.appendChild(s);
+})();
+
 /* v36: tema renovado (fonte, ícones, menu lateral, tela larga) por cima do
    estilo.css; tirar estas linhas volta ao visual anterior (ver tema.css) */
 (function(){
