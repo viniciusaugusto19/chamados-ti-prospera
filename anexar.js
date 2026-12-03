@@ -329,3 +329,86 @@ function versaoConferir(){
   setInterval(function(){ if(!document.hidden) versaoConferir(); }, 600000);
   document.addEventListener("visibilitychange", function(){ if(!document.hidden && VERSAO.marcas) versaoConferir(); });
 })();
+
+/* ---------- v54: consumo da IA do dia em todas as abas ----------
+   O mesmo número da barra "IA grátis hoje" da Captura (ia.status), num quadro
+   pequeno no menu lateral (no topo, em tela estreita). Atualiza junto com a
+   barra da Captura: a cada 5 minutos e depois de cada leitura. Clicar mostra
+   quem gastou quanto. */
+var IAH = {u: null, aberto: false};
+function iahN(x){ return Number(x || 0).toLocaleString("pt-BR"); }
+function iahZera(){ return typeof capUsoZera === "function" ? capUsoZera() : "21h"; }
+function iahPintar(u){
+  if(u) IAH.u = u;
+  var b = $("iaHoje"); if(!b) return;
+  u = IAH.u;
+  if(!u || (typeof capIa !== "undefined" && !capIa.ligada)){ b.hidden = true; return; }
+  var pct = Math.min(100, Math.round(u.usado / u.cota * 100));
+  var cls = u.esgotou || pct >= 85 ? "crit" : (pct >= 60 ? "warn" : "ok");
+  b.hidden = false;
+  b.className = "ia-hoje " + cls;
+  b.innerHTML = '<span class="ia-h1"><span class="ia-rot">IA hoje</span><b>' + (u.esgotou ? "acabou" : pct + "%") + "</b></span>" +
+    '<span class="ia-barra"><span style="width:' + (u.esgotou ? 100 : pct) + '%"></span></span>' +
+    '<span class="ia-h2">' + iahN(u.usado) + " de " + iahN(u.cota) + " · zera " + iahZera() + "</span>";
+  b.title = "IA grátis hoje: " + iahN(u.usado) + " de " + iahN(u.cota) + " neurons (" + pct + "%)" + (u.esgotou ? ", a cota acabou" : "") + ". Clique para ver quem gastou.";
+  if(IAH.aberto) iahDetalhe(true);
+}
+function iahDetalhe(manter){
+  var p = $("iaHojeDet");
+  if(p && !manter){ p.remove(); IAH.aberto = false; return; }
+  var u = IAH.u, b = $("iaHoje"); if(!u || !b) return;
+  if(!p){ p = document.createElement("div"); p.id = "iaHojeDet"; p.setAttribute("role", "dialog"); p.setAttribute("aria-label", "Consumo da IA hoje"); document.body.appendChild(p); }
+  IAH.aberto = true;
+  var pct = Math.min(100, Math.round(u.usado / u.cota * 100));
+  var leituras = (u.pessoas || []).reduce(function(t, x){ return t + x.leituras; }, 0);
+  var media = leituras ? Math.max(80, u.usado / leituras) : (typeof CAP_LEITURA_MEDIA !== "undefined" ? CAP_LEITURA_MEDIA : 250);
+  var sobra = Math.max(0, Math.floor((u.cota - u.usado) / media));
+  p.innerHTML = '<div class="iad-topo"><b>IA grátis hoje</b><button type="button" class="mini" id="iaHojeFecha" aria-label="Fechar">×</button></div>' +
+    '<div class="iad-num">' + (u.esgotou ? '<b style="color:var(--crit)">A cota do dia acabou</b>' : "<b>" + iahN(u.usado) + "</b> de " + iahN(u.cota) + " (" + pct + "%)") + "</div>" +
+    '<div class="hint" style="margin:2px 0 8px">Zera às ' + iahZera() + " (meia-noite UTC). " +
+      (u.esgotou ? "Até lá a Captura separa os pedidos pelas regras; nada é cobrado." : "Dá para mais ~" + sobra + (sobra === 1 ? " leitura" : " leituras") + ", somando todo mundo.") + "</div>" +
+    ((u.pessoas || []).length ? '<ul class="iad-gente">' + u.pessoas.map(function(x){
+      return "<li><span>" + esc(String(x.nome).split(" ")[0]) + (x.eu ? " (você)" : "") + "</span><span>" + iahN(x.neurons) + " · " + x.leituras + (x.leituras === 1 ? " leitura" : " leituras") + "</span></li>";
+    }).join("") + "</ul>" : '<div class="hint" style="margin:0 0 8px">Ninguém usou a IA hoje ainda.</div>') +
+    '<div class="hint" style="margin:0">Estimativa pela tabela de preços da Cloudflare; o número oficial fica no painel dela.</div>';
+  var r = b.getBoundingClientRect(), larga = window.innerWidth >= 1000;
+  if(larga){ p.style.left = Math.round(r.right + 10) + "px"; p.style.right = "auto"; p.style.top = Math.max(10, Math.round(r.bottom - p.offsetHeight)) + "px"; }
+  else { p.style.left = "auto"; p.style.right = "10px"; p.style.top = Math.round(r.bottom + 6) + "px"; }
+  $("iaHojeFecha").addEventListener("click", function(){ iahDetalhe(); });
+}
+(function espera(n){
+  if(!($("btnTema") && typeof capUsoPintar === "function")){
+    if(n < 240) setTimeout(function(){ espera(n + 1); }, 150);
+    return;
+  }
+  var b = document.createElement("button");
+  b.type = "button"; b.id = "iaHoje"; b.className = "ia-hoje"; b.hidden = true;
+  var antes = $("btnMenu") || $("btnInstalar") || $("btnTema");
+  antes.parentNode.insertBefore(b, antes);
+  b.addEventListener("click", function(e){ e.stopPropagation(); iahDetalhe(); if(IAH.aberto && typeof capUsoAtualizar === "function") capUsoAtualizar(); });
+  document.addEventListener("click", function(e){ var p = $("iaHojeDet"); if(p && !p.contains(e.target)) iahDetalhe(); });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape" && IAH.aberto) iahDetalhe(); });
+  window.addEventListener("resize", function(){ if(IAH.aberto) iahDetalhe(true); });
+  /* toda atualização da barra da Captura atualiza este quadro também */
+  var pintar = capUsoPintar;
+  capUsoPintar = function(u){ var r = pintar.apply(this, arguments); iahPintar(u); return r; };
+  if(typeof capIa !== "undefined" && capIa.ligada && typeof capUsoAtualizar === "function") capUsoAtualizar();
+  var s = document.createElement("style");
+  s.textContent = ".ia-hoje{display:flex;flex-direction:column;gap:5px;width:100%;margin:8px 0 6px;padding:9px 11px;text-align:left;cursor:pointer;" +
+      "font:inherit;color:var(--fg);background:var(--surface-2);border:1px solid var(--line);border-radius:10px}" +
+    ".ia-hoje[hidden]{display:none}.ia-hoje:hover{border-color:var(--accent)}" +
+    ".ia-h1{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:.78rem}.ia-rot{color:var(--muted)}.ia-h1 b{font-size:.88rem}" +
+    ".ia-barra{display:block;height:5px;border-radius:3px;background:var(--line);overflow:hidden}" +
+    ".ia-barra span{display:block;height:100%;border-radius:3px;background:var(--good)}" +
+    ".ia-hoje.warn .ia-barra span{background:var(--warn)}.ia-hoje.crit .ia-barra span{background:var(--crit)}.ia-hoje.crit .ia-h1 b{color:var(--crit)}" +
+    ".ia-h2{font-size:.7rem;color:var(--muted)}" +
+    "@media (min-width:1000px){:root[data-menu=\"curto\"] .ia-rot,:root[data-menu=\"curto\"] .ia-h2{display:none}" +
+      ":root[data-menu=\"curto\"] .ia-hoje{padding:7px 5px}:root[data-menu=\"curto\"] .ia-h1{justify-content:center}:root[data-menu=\"curto\"] .ia-h1 b{font-size:.72rem}}" +
+    "@media (max-width:999px){.ia-hoje{width:auto;flex-direction:row;align-items:center;margin:0;padding:6px 9px;gap:7px}.ia-h2{display:none}.ia-barra{width:34px}}" +
+    "#iaHojeDet{position:fixed;z-index:9998;width:290px;max-width:calc(100vw - 20px);background:var(--surface);color:var(--fg);border:1px solid var(--line);" +
+      "border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.28);padding:12px 14px;font-size:.84rem}" +
+    ".iad-topo{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.iad-num{font-size:.95rem}" +
+    ".iad-gente{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:4px}" +
+    ".iad-gente li{display:flex;justify-content:space-between;gap:10px;padding:5px 8px;border-radius:8px;background:var(--surface-2);font-size:.8rem}";
+  document.head.appendChild(s);
+})(0);
