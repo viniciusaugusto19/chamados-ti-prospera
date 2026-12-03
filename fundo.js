@@ -1,12 +1,12 @@
 "use strict";
 /* ---------------- v56: fundo vivo ----------------
    Fundo animado de "rede/datacenter" desenhado em canvas, atrás de tudo:
-   brilhos azuis que andam devagar, piso em grade com perspectiva, pontos de
+   brilhos azuis ao fundo, piso em grade com perspectiva, pontos de
    rede ligados entre si com "pacotes" de luz correndo pelas ligações e feixes
    de luz subindo. Desenho próprio (nada copiado de site nenhum).
    - Clareia o tema escuro (azul em vez de quase preto) e dá vida ao claro.
    - Os cartões ficam levemente translúcidos; o texto continua com contraste.
-   - Para quando a aba está escondida, roda a 30 quadros e fica parado para
+   - Para quando a aba está escondida, roda a 25 quadros e fica parado para
      quem pediu "reduzir movimento" no sistema.
    - Botão "Fundo animado" no menu liga e desliga (lembrado neste navegador). */
 (function(){
@@ -21,7 +21,8 @@
     ":root{--bg:#0C1B33;--surface:rgba(16,30,54,.86);--surface-2:#16304F;--line:rgba(125,165,225,.20);--muted:#A3B4CA;" +
       "--accent-soft:rgba(242,91,32,.18)}" +
     ":root[data-theme=\"light\"]{--bg:#EAF1FA;--surface:rgba(255,255,255,.88);--surface-2:#EEF3FA;--line:#D8E2EF;--muted:#5F6C7B}" +
-    "html{background:var(--bg)}" +
+    "html{background:radial-gradient(ellipse 60% 55% at 22% 18%,rgba(64,150,255,.42),transparent 70%),radial-gradient(ellipse 55% 50% at 82% 72%,rgba(0,210,255,.20),transparent 70%),radial-gradient(ellipse 30% 25% at 60% 4%,rgba(242,91,32,.14),transparent 70%),linear-gradient(160deg,#123058,#0C1E3A 55%,#0A1830) fixed;background-attachment:fixed}" +
+    ":root[data-theme=\"light\"]{background:radial-gradient(ellipse 60% 55% at 22% 18%,rgba(80,150,255,.22),transparent 70%),radial-gradient(ellipse 55% 50% at 82% 72%,rgba(0,190,235,.14),transparent 70%),radial-gradient(ellipse 30% 25% at 60% 4%,rgba(242,91,32,.08),transparent 70%),linear-gradient(160deg,#F4F8FE,#E8F0FB 55%,#DDE8F7) fixed;background-attachment:fixed}" +
     "html body,:root[data-theme=\"light\"] body{background:transparent!important}" +
     "#fundoVivo{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;display:block}" +
     ".card,.bloco,.tablewrap{box-shadow:0 8px 28px rgba(2,10,30,.28),inset 0 1px 0 rgba(255,255,255,.04)}" +
@@ -44,105 +45,114 @@
   function escuro(){ return document.documentElement.getAttribute("data-theme") !== "light"; }
   function paleta(){
     return escuro()
-      ? {fundo: ["#123058", "#0C1E3A", "#0A1830"], brilho: ["rgba(64,150,255,.42)", "rgba(0,210,255,.20)", "rgba(242,91,32,.14)"],
-         grade: "120,180,255", no: "150,205,255", pacote: "120,240,255", feixe: "90,170,255", laranja: "255,140,80"}
-      : {fundo: ["#F4F8FE", "#E8F0FB", "#DDE8F7"], brilho: ["rgba(80,150,255,.22)", "rgba(0,190,235,.14)", "rgba(242,91,32,.08)"],
-         grade: "60,110,190", no: "50,110,200", pacote: "0,150,230", feixe: "70,140,230", laranja: "242,91,32"};
+      ? {nome: "e", grade: "120,180,255", no: "150,205,255", pacote: "120,240,255", feixe: "90,170,255", laranja: "255,140,80"}
+      : {nome: "c", grade: "60,110,190", no: "50,110,200", pacote: "0,150,230", feixe: "70,140,230", laranja: "242,91,32"};
   }
   function aleat(a, b){ return a + Math.random() * (b - a); }
+  function tela(w, h){ var c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+  /* peças pré-desenhadas (o caro é pintar gradiente na tela toda a cada quadro):
+     os brilhos ficam no fundo da página (CSS); a grade parada, os feixes e o
+     brilho dos pacotes são desenhados uma vez só e depois só carimbados */
+  var grade = null, sprites = {}, feixeImg = null, montadoPara = "";
+  function montar(p){
+    montadoPara = p.nome + W + "x" + H;
+    var hz = H * .62, cx = W * .5;
+    grade = tela(W * R, (H - hz) * R + 2);
+    var gg = grade.getContext("2d"); gg.setTransform(R, 0, 0, R, 0, -hz * R + R);
+    gg.lineWidth = 1;
+    for(var j = -14; j <= 14; j++){
+      var gr = gg.createLinearGradient(0, hz, 0, H);
+      gr.addColorStop(0, "rgba(" + p.grade + ",0)"); gr.addColorStop(1, "rgba(" + p.grade + ",.16)");
+      gg.strokeStyle = gr; gg.beginPath(); gg.moveTo(cx + j * 6, hz); gg.lineTo(cx + j * (W / 9), H); gg.stroke();
+    }
+    var hl = gg.createLinearGradient(0, 0, W, 0);
+    hl.addColorStop(0, "rgba(" + p.grade + ",0)"); hl.addColorStop(.5, "rgba(" + p.pacote + ",.35)"); hl.addColorStop(1, "rgba(" + p.grade + ",0)");
+    gg.strokeStyle = hl; gg.beginPath(); gg.moveTo(0, hz); gg.lineTo(W, hz); gg.stroke();
+    [p.pacote, p.laranja].forEach(function(cor){
+      var c = tela(20, 20), x = c.getContext("2d"), rg = x.createRadialGradient(10, 10, 0, 10, 10, 10);
+      rg.addColorStop(0, "rgba(" + cor + ",.9)"); rg.addColorStop(1, "rgba(" + cor + ",0)");
+      x.fillStyle = rg; x.fillRect(0, 0, 20, 20); sprites[cor] = c;
+    });
+    feixeImg = tela(2, 128);
+    var fx = feixeImg.getContext("2d"), fg = fx.createLinearGradient(0, 0, 0, 128);
+    fg.addColorStop(0, "rgba(" + p.feixe + ",0)"); fg.addColorStop(.5, "rgba(" + p.feixe + ",1)"); fg.addColorStop(1, "rgba(" + p.feixe + ",0)");
+    fx.fillStyle = fg; fx.fillRect(0, 0, 2, 128);
+  }
   function medir(){
-    R = Math.min(window.devicePixelRatio || 1, 1.5);
+    R = Math.min(window.devicePixelRatio || 1, 1.25);
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * R); cv.height = Math.round(H * R);
     g.setTransform(R, 0, 0, R, 0, 0);
-    var n = Math.max(24, Math.min(70, Math.round(W * H / 24000)));
+    var n = Math.max(24, Math.min(64, Math.round(W * H / 26000)));
     nos = [];
     for(var i = 0; i < n; i++) nos.push({x: aleat(0, W), y: aleat(0, H * 0.78), vx: aleat(-.12, .12), vy: aleat(-.08, .08), r: aleat(1.2, 2.4), f: aleat(0, 6.28), lar: Math.random() < .08});
     feixes = [];
-    for(var k = 0; k < Math.max(6, Math.round(W / 160)); k++) feixes.push({x: aleat(0, W), y: aleat(0, H), v: aleat(.25, .7), h: aleat(80, 220), a: aleat(.05, .14)});
+    for(var k = 0; k < Math.max(6, Math.round(W / 160)); k++) feixes.push({x: aleat(0, W), y: aleat(0, H), v: aleat(.3, .8), h: aleat(80, 220), a: aleat(.05, .14)});
     pacotes = [];
+    montadoPara = "";
   }
 
   function desenhar(agora){
     var tt = (agora - t0) / 1000, p = paleta();
-    /* fundo e brilhos */
-    var lg = g.createLinearGradient(0, 0, W * .3, H);
-    lg.addColorStop(0, p.fundo[0]); lg.addColorStop(.55, p.fundo[1]); lg.addColorStop(1, p.fundo[2]);
-    g.fillStyle = lg; g.fillRect(0, 0, W, H);
-    var bs = [[W * (.22 + .06 * Math.sin(tt * .07)), H * (.18 + .05 * Math.cos(tt * .05)), Math.max(W, H) * .55, p.brilho[0]],
-              [W * (.82 + .05 * Math.cos(tt * .06)), H * (.70 + .06 * Math.sin(tt * .04)), Math.max(W, H) * .50, p.brilho[1]],
-              [W * (.60 + .08 * Math.sin(tt * .03)), H * (.05 + .03 * Math.sin(tt * .09)), Math.max(W, H) * .30, p.brilho[2]]];
-    bs.forEach(function(b){
-      var rg = g.createRadialGradient(b[0], b[1], 0, b[0], b[1], b[2]);
-      rg.addColorStop(0, b[3]); rg.addColorStop(1, "rgba(0,0,0,0)");
-      g.fillStyle = rg; g.fillRect(0, 0, W, H);
-    });
+    if(montadoPara !== p.nome + W + "x" + H) montar(p);
+    g.clearRect(0, 0, W, H);
 
     /* piso em grade com perspectiva (andando para a frente) */
-    var hz = H * .62, cx = W * .5;
+    var hz = H * .62;
+    g.drawImage(grade, 0, hz - 1, W, grade.height / R);
     g.lineWidth = 1;
     for(var i = 0; i < 18; i++){
       var z = ((i + (tt * .35) % 1) / 18), y = hz + (H - hz) * z * z;
       g.strokeStyle = "rgba(" + p.grade + "," + (0.03 + 0.16 * z).toFixed(3) + ")";
       g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
     }
-    for(var j = -14; j <= 14; j++){
-      var xb = cx + j * (W / 9);
-      var gr = g.createLinearGradient(0, hz, 0, H);
-      gr.addColorStop(0, "rgba(" + p.grade + ",0)"); gr.addColorStop(1, "rgba(" + p.grade + ",.16)");
-      g.strokeStyle = gr; g.beginPath(); g.moveTo(cx + j * 6, hz); g.lineTo(xb, H); g.stroke();
-    }
-    var hl = g.createLinearGradient(0, 0, W, 0);
-    hl.addColorStop(0, "rgba(" + p.grade + ",0)"); hl.addColorStop(.5, "rgba(" + p.pacote + ",.35)"); hl.addColorStop(1, "rgba(" + p.grade + ",0)");
-    g.strokeStyle = hl; g.beginPath(); g.moveTo(0, hz); g.lineTo(W, hz); g.stroke();
 
     /* feixes de luz subindo */
     feixes.forEach(function(f){
       f.y -= f.v; if(f.y + f.h < 0){ f.y = H + aleat(0, 200); f.x = aleat(0, W); }
-      var fg = g.createLinearGradient(0, f.y, 0, f.y + f.h);
-      fg.addColorStop(0, "rgba(" + p.feixe + ",0)"); fg.addColorStop(.5, "rgba(" + p.feixe + "," + f.a + ")"); fg.addColorStop(1, "rgba(" + p.feixe + ",0)");
-      g.fillStyle = fg; g.fillRect(f.x, f.y, 1.5, f.h);
+      g.globalAlpha = f.a; g.drawImage(feixeImg, f.x, f.y, 1.5, f.h);
     });
+    g.globalAlpha = 1;
 
     /* rede: pontos, ligações e pacotes */
-    var lig = [], D = 170;
+    var lig = [], D = 170, D2 = D * D;
     nos.forEach(function(n){
       n.x += n.vx; n.y += n.vy;
       if(n.x < -20) n.x = W + 20; if(n.x > W + 20) n.x = -20;
       if(n.y < -20) n.y = H * .78; if(n.y > H * .8) n.y = -20;
     });
+    g.strokeStyle = "rgb(" + p.no + ")";
     for(var a = 0; a < nos.length; a++) for(var b = a + 1; b < nos.length; b++){
-      var dx = nos[a].x - nos[b].x, dy = nos[a].y - nos[b].y, d = Math.sqrt(dx * dx + dy * dy);
-      if(d < D){
-        var al = (1 - d / D) * .32;
-        g.strokeStyle = "rgba(" + p.no + "," + al.toFixed(3) + ")";
+      var dx = nos[a].x - nos[b].x, dy = nos[a].y - nos[b].y, d2 = dx * dx + dy * dy;
+      if(d2 < D2){
+        g.globalAlpha = (1 - Math.sqrt(d2) / D) * .32;
         g.beginPath(); g.moveTo(nos[a].x, nos[a].y); g.lineTo(nos[b].x, nos[b].y); g.stroke();
         lig.push([a, b]);
       }
     }
-    if(lig.length && pacotes.length < 26 && Math.random() < .18){
+    g.globalAlpha = 1;
+    if(lig.length && pacotes.length < 26 && Math.random() < .2){
       var l = lig[Math.floor(Math.random() * lig.length)];
-      pacotes.push({a: l[0], b: l[1], t: 0, v: aleat(.008, .02), lar: Math.random() < .15});
+      pacotes.push({a: l[0], b: l[1], t: 0, v: aleat(.01, .025), lar: Math.random() < .15});
     }
     pacotes = pacotes.filter(function(k){
       k.t += k.v; if(k.t >= 1) return false;
-      var A = nos[k.a], B = nos[k.b], x = A.x + (B.x - A.x) * k.t, y = A.y + (B.y - A.y) * k.t, cor = k.lar ? p.laranja : p.pacote;
-      var pg = g.createRadialGradient(x, y, 0, x, y, 9);
-      pg.addColorStop(0, "rgba(" + cor + ",.9)"); pg.addColorStop(1, "rgba(" + cor + ",0)");
-      g.fillStyle = pg; g.fillRect(x - 9, y - 9, 18, 18);
+      var A = nos[k.a], B = nos[k.b];
+      g.drawImage(sprites[k.lar ? p.laranja : p.pacote], A.x + (B.x - A.x) * k.t - 9, A.y + (B.y - A.y) * k.t - 9, 18, 18);
       return true;
     });
     nos.forEach(function(n){
-      var pisca = .55 + .45 * Math.sin(tt * 1.6 + n.f), cor = n.lar ? p.laranja : p.no;
-      g.fillStyle = "rgba(" + cor + "," + (.45 + .5 * pisca).toFixed(3) + ")";
+      var pisca = .55 + .45 * Math.sin(tt * 1.6 + n.f);
+      g.fillStyle = "rgb(" + (n.lar ? p.laranja : p.no) + ")"; g.globalAlpha = .45 + .5 * pisca;
       g.beginPath(); g.arc(n.x, n.y, n.r, 0, 6.2832); g.fill();
     });
+    g.globalAlpha = 1;
   }
 
   function laco(agora){
     quadro = null;
     if(!ligado || calmo || document.hidden) return;
-    if(agora - ultimo >= 33){ ultimo = agora; desenhar(agora); }
+    if(agora - ultimo >= 40){ ultimo = agora; desenhar(agora); }
     quadro = requestAnimationFrame(laco);
   }
   function iniciar(){
