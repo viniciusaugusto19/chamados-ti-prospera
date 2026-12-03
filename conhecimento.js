@@ -41,7 +41,7 @@ function kbPintar(){
   if(!KB.artigos){ ul.innerHTML = ""; return; }
   var l = kbVisiveis();
   $("kbVazio").hidden = l.length > 0;
-  $("kbVazio").textContent = KB.artigos.length ? "Nenhum artigo com essa busca." : "A base ainda está vazia. Comece pelas sugestões abaixo ou por Novo artigo.";
+  $("kbVazio").textContent = KB.artigos.length ? "Nenhum artigo com essa busca." : "A base ainda está vazia. Comece pelas sugestões ao lado ou por Novo artigo.";
   ul.innerHTML = l.map(function(a){
     var sim = kbSim(a.id);
     return '<li class="kb-item' + (String(KB.aberto) === String(a.id) ? " on" : "") + '" data-kb-abrir="' + a.id + '">' +
@@ -213,7 +213,7 @@ function kbFichaMontar(){
       '<button class="ghost i2-btn" type="button" id="kbSentido">Buscar pelo sentido</button>' +
       '<button class="primary" type="button" id="kbNovo">Novo artigo</button>' +
       '<span class="hint" id="kbStatus" style="margin:0"></span></div></div>' +
-    '<div class="kb-grade"><div class="card"><h3>Artigos</h3><ul class="kb-lista" id="kbLista"></ul><div class="vazio-mini" id="kbVazio" hidden></div></div>' +
+    '<div class="kb-grade"><div class="card"><h3>Artigos</h3><ul class="kb-lista" id="kbLista"></ul><div class="hint" id="kbVazio" style="margin:4px 0 0" hidden></div></div>' +
       '<div><div class="card" id="kbEditor" hidden></div><div class="card kb-ver" id="kbVer" hidden></div>' +
       '<div class="card"><h3>Sugestões: chamados resolvidos que ainda não viraram artigo</h3><div id="kbSug"><div class="hint">Carregando…</div></div></div></div></div>';
   var painel = $("tab-documentar"); painel.parentNode.insertBefore(s, painel.nextSibling);
