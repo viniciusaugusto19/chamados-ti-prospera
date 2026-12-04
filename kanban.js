@@ -213,19 +213,19 @@ if($("kbQuadro")){
     renderKanban();
   });
   /* clicar (ou Enter) no cartão leva para a ficha, como a linha da lista */
-  var kbAbrir = function(card){
+  var kbAbrirCartao = function(card){
     document.querySelector('nav.tabs button[data-tab="documentar"]').click();
     $("dChamado").value = card.dataset.id;
     carregarItem(card.dataset.id);
   };
   kbQ.addEventListener("click", function(e){
     var card = e.target.closest ? e.target.closest(".kb-card") : null;
-    if(card) kbAbrir(card);
+    if(card) kbAbrirCartao(card);
   });
   kbQ.addEventListener("keydown", function(e){
     if(e.key !== "Enter") return;
     var card = e.target.closest ? e.target.closest(".kb-card") : null;
-    if(card) kbAbrir(card);
+    if(card) kbAbrirCartao(card);
   });
   $("kbSim").addEventListener("click", kbMover);
   $("kbNao").addEventListener("click", function(){
