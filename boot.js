@@ -144,6 +144,18 @@ $("capQuem").focus();
             i2.onload = i2.onerror = function(){
               var kb = document.createElement("script");
               kb.src = "conhecimento.js";
+              /* v57: avaliação pedida sozinha ao encerrar e a aba Avaliações (avaliacoes.js) */
+              kb.onload = kb.onerror = function(){
+                var av = document.createElement("script");
+                av.src = "avaliacoes.js";
+                /* v58: monitoramento no painel, incidente vivo e rede viva (monitor.js) */
+                av.onload = av.onerror = function(){
+                  var mo = document.createElement("script");
+                  mo.src = "monitor.js";
+                  document.body.appendChild(mo);
+                };
+                document.body.appendChild(av);
+              };
               document.body.appendChild(kb);
             };
             document.body.appendChild(i2);
