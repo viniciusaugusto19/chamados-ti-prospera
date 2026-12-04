@@ -41,6 +41,11 @@
   document.body.insertBefore(cv, document.body.firstChild);
   var g = cv.getContext("2d");
   var W = 0, H = 0, R = 1, nos = [], pacotes = [], feixes = [], t0 = performance.now(), ultimo = 0, quadro = null;
+  /* v58: rede viva. Com o monitoramento ligado (monitor.js), parte dos pontos
+     passa a ser a rede de verdade: links, roteador, switches, APs e grupos de
+     servidores do Zabbix. A luz anda pelas ligações reais na medida do tráfego e
+     o equipamento com problema fica vermelho, pulsando. */
+  var reais = [], alerta = false, pctReais = [];
 
   function escuro(){ return document.documentElement.getAttribute("data-theme") !== "light"; }
   function paleta(){
@@ -90,7 +95,30 @@
     for(var k = 0; k < Math.max(6, Math.round(W / 160)); k++) feixes.push({x: aleat(0, W), y: aleat(0, H), v: aleat(.3, .8), h: aleat(80, 220), a: aleat(.05, .14)});
     pacotes = [];
     montadoPara = "";
+    posicionarReais();
   }
+  function posicionarReais(){
+    var gw = null;
+    reais.forEach(function(n){ if(n.tipo === "gw") gw = n; });
+    var cx = W * .66, cy = H * .40;
+    var grupos = {wan: [], sw: [], ap: [], srv: []};
+    reais.forEach(function(n){ if(grupos[n.tipo]) grupos[n.tipo].push(n); });
+    if(gw){ gw.ax = cx; gw.ay = cy; }
+    var espalha = function(l, y0, x0, x1){ l.forEach(function(n, i){ n.ax = l.length === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * i / (l.length - 1); n.ay = y0 + (i % 2 ? 18 : -10); }); };
+    espalha(grupos.wan, H * .10, W * .48, W * .86);
+    espalha(grupos.sw, H * .62, W * .55, W * .78);
+    espalha(grupos.ap, H * .84, W * .34, W * .96);
+    grupos.srv.forEach(function(n, i){ var a = Math.PI * (0.15 + 1.7 * (i + .5) / Math.max(1, grupos.srv.length)) + Math.PI / 2; n.ax = cx + Math.cos(a) * W * .2; n.ay = cy + Math.sin(a) * H * .18; });
+    reais.forEach(function(n){ if(n.x === undefined){ n.x = n.ax; n.y = n.ay; } n.ph = n.ph || aleat(0, 6.28); });
+  }
+  window.fundoRede = function(d){
+    var velho = {}; reais.forEach(function(n){ velho[n.id] = n; });
+    reais = d && d.nos && d.nos.length ? d.nos.map(function(n){ var v = velho[n.id] || {}; return Object.assign({x: v.x, y: v.y, ph: v.ph}, n); }) : [];
+    alerta = !!(d && d.alerta);
+    pctReais = [];
+    posicionarReais();
+    if(!ligado || calmo) desenhar(performance.now());
+  };
 
   function desenhar(agora){
     var tt = (agora - t0) / 1000, p = paleta();
@@ -141,6 +169,49 @@
       g.drawImage(sprites[k.lar ? p.laranja : p.pacote], A.x + (B.x - A.x) * k.t - 9, A.y + (B.y - A.y) * k.t - 9, 18, 18);
       return true;
     });
+    /* rede real */
+    if(reais.length){
+      var porId = {}; reais.forEach(function(n){ porId[n.id] = n; });
+      reais.forEach(function(n){ n.x = n.ax + Math.sin(tt * .25 + n.ph) * 6; n.y = n.ay + Math.cos(tt * .2 + n.ph) * 5; });
+      g.lineWidth = 1.2;
+      reais.forEach(function(n){
+        var pai = porId[n.liga]; if(!pai) return;
+        var bom = n.ok && pai.ok;
+        g.globalAlpha = bom ? .45 : .7;
+        g.strokeStyle = bom ? "rgb(" + p.pacote + ")" : "rgb(240,80,70)";
+        if(!bom && g.setLineDash) g.setLineDash([6, 6]);
+        g.beginPath(); g.moveTo(n.x, n.y); g.lineTo(pai.x, pai.y); g.stroke();
+        if(g.setLineDash) g.setLineDash([]);
+        if(bom && Math.random() < .03 + (n.carga || 0) * .12 && pctReais.length < 40) pctReais.push({de: n.liga, para: n.id, t: 0, v: aleat(.012, .03) * (.6 + (n.carga || 0)), volta: Math.random() < .5});
+      });
+      g.globalAlpha = 1;
+      pctReais = pctReais.filter(function(k){
+        k.t += k.v; var A = porId[k.volta ? k.para : k.de], B = porId[k.volta ? k.de : k.para];
+        if(k.t >= 1 || !A || !B) return false;
+        g.drawImage(sprites[p.pacote], A.x + (B.x - A.x) * k.t - 11, A.y + (B.y - A.y) * k.t - 11, 22, 22);
+        return true;
+      });
+      reais.forEach(function(n){
+        var r = {gw: 6, wan: 5, sw: 4.2, ap: 4.2, srv: 3.6}[n.tipo] || 4;
+        if(!n.ok){
+          var f = (tt % 1.6) / 1.6;
+          g.strokeStyle = "rgb(240,80,70)"; g.globalAlpha = (1 - f) * .9; g.lineWidth = 2;
+          g.beginPath(); g.arc(n.x, n.y, r + f * 26, 0, 6.2832); g.stroke();
+        }
+        g.globalAlpha = n.ok ? .95 : 1;
+        g.fillStyle = n.ok ? (n.tipo === "gw" ? "rgb(" + p.laranja + ")" : "rgb(" + p.pacote + ")") : "rgb(240,80,70)";
+        g.beginPath(); g.arc(n.x, n.y, r, 0, 6.2832); g.fill();
+        g.globalAlpha = .25; g.beginPath(); g.arc(n.x, n.y, r * 2.2, 0, 6.2832); g.fill();
+      });
+      g.globalAlpha = 1; g.lineWidth = 1;
+      if(alerta){
+        var gwN = reais.filter(function(n){ return n.tipo === "gw"; })[0] || reais[0];
+        var pr = .5 + .5 * Math.sin(tt * 2.2);
+        var rg = g.createRadialGradient(gwN.x, gwN.y, 0, gwN.x, gwN.y, Math.max(W, H) * .35);
+        rg.addColorStop(0, "rgba(240,80,70," + (.10 + .08 * pr).toFixed(3) + ")"); rg.addColorStop(1, "rgba(240,80,70,0)");
+        g.fillStyle = rg; g.fillRect(0, 0, W, H);
+      }
+    }
     nos.forEach(function(n){
       var pisca = .55 + .45 * Math.sin(tt * 1.6 + n.f);
       g.fillStyle = "rgb(" + (n.lar ? p.laranja : p.no) + ")"; g.globalAlpha = .45 + .5 * pisca;

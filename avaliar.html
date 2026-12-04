@@ -17,6 +17,15 @@
   .av-notas button span{font-size:.66rem;font-weight:500;color:var(--muted);text-align:center;line-height:1.15}
   .av-notas button.on{border-color:var(--laranja);box-shadow:0 0 0 2px var(--laranja) inset}
   .av-pag textarea{width:100%;min-height:96px;margin-top:6px}
+  .av-q{margin:18px 0 0;font-weight:600;font-size:.98rem}
+  .av-q:first-of-type{margin-top:4px}
+  .av-nps{display:grid;grid-template-columns:repeat(11,1fr);gap:4px;margin:10px 0 4px}
+  .av-nps button{padding:11px 0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);font-size:1rem;font-weight:700;cursor:pointer;min-width:0}
+  .av-nps button.on.d{background:#d64545;border-color:#d64545;color:#fff}
+  .av-nps button.on.n{background:#e0a100;border-color:#e0a100;color:#fff}
+  .av-nps button.on.p{background:#2f8f4e;border-color:#2f8f4e;color:#fff}
+  .av-esc{display:flex;justify-content:space-between;font-size:.72rem;color:var(--muted)}
+  @media (max-width:380px){.av-nps{grid-template-columns:repeat(6,1fr)}}
   .av-msg{margin-top:12px;font-size:.92rem}
 </style>
 </head>
@@ -26,7 +35,11 @@
     <h1>Como foi o atendimento da TI?</h1>
     <p class="sub" id="avSobre">Carregando…</p>
     <div id="avForm" hidden>
-      <div class="av-notas" id="avNotas" role="radiogroup" aria-label="Nota de 1 a 5">
+      <p class="av-q" id="avQ1">De 0 a 10, quanto você recomendaria o atendimento da TI a um colega?</p>
+      <div class="av-nps" id="avNps" role="radiogroup" aria-labelledby="avQ1"></div>
+      <div class="av-esc"><span>0 = nada provável</span><span>10 = com certeza</span></div>
+      <p class="av-q" id="avQ2">E com este chamado, como você ficou?</p>
+      <div class="av-notas" id="avNotas" role="radiogroup" aria-labelledby="avQ2">
         <button type="button" data-n="1">1<span>Muito ruim</span></button>
         <button type="button" data-n="2">2<span>Ruim</span></button>
         <button type="button" data-n="3">3<span>Regular</span></button>
@@ -46,7 +59,7 @@
 "use strict";
 (function(){
   var token = (/[?&]t=([A-Za-z0-9]{20,64})/.exec(location.search) || [])[1] || "";
-  var nota = 0;
+  var nota = 0, nps = null;
   var el = function(id){ return document.getElementById(id); };
   var msg = function(t, ruim){ el("avMsg").textContent = t; el("avMsg").style.color = ruim ? "var(--crit)" : "var(--good)"; };
   function pedir(corpo){
@@ -59,10 +72,26 @@
   if(!token || !SERVIDOR.url){ el("avSobre").textContent = "Este link de avaliação está incompleto. Peça outro à TI."; return; }
   pedir({acao: "avaliar.ver", token: token}).then(function(r){
     if(r.st !== 200){ el("avSobre").textContent = r.j.erro || "Não consegui abrir esta avaliação."; return; }
-    el("avSobre").textContent = "Chamado #" + r.j.chamado + (r.j.titulo ? " — " + r.j.titulo : "") + ".";
-    if(r.j.respondida){ msg("Esta avaliação já foi respondida" + (r.j.nota ? " (nota " + r.j.nota + ")" : "") + ". Obrigado!"); return; }
+    el("avSobre").textContent = (r.j.nome ? r.j.nome + ", sobre o chamado #" : "Chamado #") + r.j.chamado + (r.j.titulo ? " — " + r.j.titulo : "") + ".";
+    if(r.j.respondida){ msg("Esta avaliação já foi respondida. Obrigado!"); return; }
     el("avForm").hidden = false;
   }, function(){ el("avSobre").textContent = "Sem conexão agora. Tente de novo daqui a pouco."; });
+  for(var i = 0; i <= 10; i++){
+    var bn = document.createElement("button");
+    bn.type = "button"; bn.textContent = i; bn.setAttribute("data-v", i); bn.setAttribute("role", "radio"); bn.setAttribute("aria-checked", "false");
+    bn.className = i <= 6 ? "d" : (i <= 8 ? "n" : "p");
+    el("avNps").appendChild(bn);
+  }
+  function pronto(){ el("avEnviar").disabled = !(nota && nps !== null); }
+  el("avNps").addEventListener("click", function(e){
+    var b = e.target.closest ? e.target.closest("button[data-v]") : null;
+    if(!b) return;
+    nps = Number(b.getAttribute("data-v"));
+    Array.prototype.forEach.call(el("avNps").querySelectorAll("button"), function(x){
+      x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b ? "true" : "false");
+    });
+    pronto();
+  });
   el("avNotas").addEventListener("click", function(e){
     var b = e.target.closest ? e.target.closest("button[data-n]") : null;
     if(!b) return;
@@ -70,12 +99,12 @@
     Array.prototype.forEach.call(el("avNotas").querySelectorAll("button"), function(x){
       x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b ? "true" : "false");
     });
-    el("avEnviar").disabled = false;
+    pronto();
   });
   el("avEnviar").addEventListener("click", function(){
-    if(!nota) return;
+    if(!nota || nps === null) return;
     el("avEnviar").disabled = true;
-    pedir({acao: "avaliar.responder", token: token, nota: nota, comentario: el("avComent").value}).then(function(r){
+    pedir({acao: "avaliar.responder", token: token, nps: nps, nota: nota, comentario: el("avComent").value}).then(function(r){
       if(r.st === 200){ el("avForm").hidden = true; msg("Obrigado! Sua avaliação foi enviada."); return; }
       msg(r.j.erro || "Não consegui enviar. Tente de novo.", r.st !== 409);
       if(r.st === 409) el("avForm").hidden = true; else el("avEnviar").disabled = false;
