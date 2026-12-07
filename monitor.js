@@ -147,27 +147,31 @@ function monRedeAba(){
   var u = monUnifi(), hs = monHosts();
   var gw = (u.gateways || [])[0];
   /* topologia */
-  var W = 900, H = 330, nos = [], ls = [];
+  /* v58.2: mapa que cabe na largura — links em cima, roteador no meio, grupos do Zabbix nas laterais,
+     switches e APs em fileiras próprias embaixo; nomes longos cortados (o nome inteiro fica na dica) */
+  var W = 1000, H = 440, nos = [], ls = [];
   var wans = u.wans || [], sws = u.switches || [], aps = u.aps || [];
-  var gx = W / 2, gy = 120;
-  wans.forEach(function(w, i){ var x = W / 2 + (i - (wans.length - 1) / 2) * 200; nos.push({x: x, y: 30, n: w.nome, s: monN(w.latencia) + " ms", ok: w.status === 1, t: "wan"}); ls.push([x, 30, gx, gy, w.status === 1]); });
-  nos.push({x: gx, y: gy, n: gw ? gw.nome : "Roteador", s: gw ? "CPU " + monN(gw.cpu) + "% · " + monN(gw.temp) + "°C" : "", ok: !gw || gw.status === 1, t: "gw"});
-  var baixo = sws.concat(aps);
-  baixo.forEach(function(d, i){
-    var x = baixo.length === 1 ? W / 2 : 60 + i * (W - 120) / (baixo.length - 1), y = sws.indexOf(d) >= 0 ? 215 : 290;
-    nos.push({x: x, y: y, n: d.nome, s: (d.clientes !== undefined && d.clientes !== null ? d.clientes + " aparelhos" : "") + (d.satisfacao ? " · " + monN(d.satisfacao) + "%" : ""), ok: d.status === 1, t: sws.indexOf(d) >= 0 ? "sw" : "ap"});
-    ls.push([gx, gy, x, y, d.status === 1]);
-  });
+  var fila = function(lst, ini, fim){ return lst.map(function(d, i){ return lst.length === 1 ? (ini + fim) / 2 : ini + i * (fim - ini) / (lst.length - 1); }); };
+  var gx = W / 2, gy = 150;
+  var passo = wans.length > 1 ? Math.min(230, (W - 380) / (wans.length - 1)) : 0;
+  wans.forEach(function(w, i){ var x = gx + (i - (wans.length - 1) / 2) * passo;
+    nos.push({x: x, y: 40, n: w.nome, c: 20, s: w.status === 1 ? monN(w.latencia) + " ms" : "fora do ar", ok: w.status === 1, t: "wan"}); ls.push([x, 40, gx, gy, w.status === 1]); });
+  nos.push({x: gx, y: gy, n: gw ? gw.nome : "Roteador", c: 26, s: gw ? "CPU " + monN(gw.cpu) + "% · " + monN(gw.temp) + "°C" : "", ok: !gw || gw.status === 1, t: "gw"});
+  var xs = sws.length > 2 ? fila(sws, 240, 760) : fila(sws, 330, 670);
+  sws.forEach(function(d, i){ nos.push({x: xs[i], y: 300, n: d.nome, c: 22, s: (d.clientes !== undefined && d.clientes !== null ? d.clientes + " aparelhos" : ""), ok: d.status === 1, t: "sw"}); ls.push([gx, gy, xs[i], 300, d.status === 1]); });
+  var xa = aps.length > 2 ? fila(aps, 90, 910) : fila(aps, 300, 700);
+  aps.forEach(function(d, i){ nos.push({x: xa[i], y: 390, n: d.nome, c: aps.length > 6 ? 15 : 20, s: (d.clientes !== undefined && d.clientes !== null ? d.clientes + " aparelhos" : "") + (d.satisfacao ? " · " + monN(d.satisfacao) + "%" : ""), ok: d.status === 1, t: "ap"}); ls.push([gx, gy, xa[i], 390, d.status === 1]); });
   var grupos = {};
   hs.forEach(function(h){ (h.grupos || ["Outros"]).forEach(function(g){ var k = grupos[g] = grupos[g] || {n: 0, ok: 0}; k.n++; if(!h.problemas && h.disp !== 2) k.ok++; }); });
-  var gk = Object.keys(grupos).slice(0, 6);
-  gk.forEach(function(g, i){ var lado = i % 2 ? 1 : -1, x = gx + lado * (230 + Math.floor(i / 2) * 120), y = 70 + Math.floor(i / 2) * 50;
-    nos.push({x: x, y: y, n: g, s: grupos[g].ok + "/" + grupos[g].n + " ok", ok: grupos[g].ok === grupos[g].n, t: "grp"}); ls.push([gx, gy, x, y, grupos[g].ok === grupos[g].n, true]); });
+  var gk = Object.keys(grupos).sort(function(a, b){ return (grupos[a].ok === grupos[a].n) - (grupos[b].ok === grupos[b].n) || (a < b ? -1 : 1); }).slice(0, 8);
+  gk.forEach(function(g, i){ var x = i % 2 ? W - 110 : 110, y = 100 + Math.floor(i / 2) * 62;
+    nos.push({x: x, y: y, n: g, c: 22, s: grupos[g].ok + "/" + grupos[g].n + " ok", ok: grupos[g].ok === grupos[g].n, t: "grp"}); ls.push([gx, gy, x, y, grupos[g].ok === grupos[g].n, true]); });
+  var corta = function(t, n){ t = String(t || ""); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
   $("monTopo").innerHTML = nos.length > 1 ? '<svg viewBox="0 0 ' + W + " " + H + '" class="mon-topo">' +
     ls.map(function(l){ return '<line x1="' + l[0] + '" y1="' + l[1] + '" x2="' + l[2] + '" y2="' + l[3] + '" class="' + (l[4] ? "ok" : "fora") + (l[5] ? " trac" : "") + '"/>'; }).join("") +
     nos.map(function(n){
-      return '<g class="no ' + (n.ok ? "ok" : "fora") + " " + n.t + '"><circle cx="' + n.x + '" cy="' + n.y + '" r="' + (n.t === "gw" ? 13 : 9) + '"/>' + (n.ok ? "" : '<circle class="pulso" cx="' + n.x + '" cy="' + n.y + '" r="9"/>') +
-        '<text x="' + n.x + '" y="' + (n.y + (n.t === "wan" ? -14 : 24)) + '">' + esc(n.n) + "</text>" + (n.s ? '<text class="s" x="' + n.x + '" y="' + (n.y + (n.t === "wan" ? 24 : 37)) + '">' + esc(n.s) + "</text>" : "") + "</g>";
+      return '<g class="no ' + (n.ok ? "ok" : "fora") + " " + n.t + '"><title>' + esc(n.n) + (n.s ? " · " + esc(n.s) : "") + '</title><circle cx="' + n.x + '" cy="' + n.y + '" r="' + (n.t === "gw" ? 13 : 9) + '"/>' + (n.ok ? "" : '<circle class="pulso" cx="' + n.x + '" cy="' + n.y + '" r="9"/>') +
+        '<text x="' + n.x + '" y="' + (n.y + (n.t === "wan" ? -14 : 24)) + '">' + esc(corta(n.n, n.c || 22)) + "</text>" + (n.s ? '<text class="s" x="' + n.x + '" y="' + (n.y + (n.t === "wan" ? 24 : 37)) + '">' + esc(n.s) + "</text>" : "") + "</g>";
     }).join("") + "</svg>" : '<div class="vazio-mini">Sem dados da UniFi ainda.</div>';
   /* tabelas */
   var tab = function(cab, linhas){ return linhas.length ? '<div class="tablewrap"><table class="mon-t"><thead><tr>' + cab.map(function(c){ return "<th>" + c + "</th>"; }).join("") + "</tr></thead><tbody>" + linhas.join("") + "</tbody></table></div>" : '<div class="vazio-mini">Nada.</div>'; };
@@ -583,7 +587,7 @@ function monPintarTV(){
     ".mon-topo .no circle{fill:var(--surface-2);stroke:var(--good);stroke-width:2.5}.mon-topo .no.fora circle{stroke:var(--crit);fill:var(--crit-bg)}.mon-topo .no.gw circle{stroke:var(--accent)}" +
     ".mon-topo .pulso{fill:none!important;stroke:var(--crit)!important;animation:monPulso 1.6s infinite;transform-box:fill-box;transform-origin:center}" +
     "@keyframes monPulso{from{transform:scale(1);opacity:.9}to{transform:scale(2.6);opacity:0}}" +
-    ".mon-topo text{font-size:12px;fill:var(--fg);text-anchor:middle;font-weight:600}.mon-topo text.s{font-size:10.5px;fill:var(--muted);font-weight:400}" +
+    ".mon-topo text{font-size:12px;fill:var(--fg);text-anchor:middle;font-weight:600;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round;stroke-opacity:.85}.mon-topo text.s{font-size:10.5px;fill:var(--muted);font-weight:400}" +
     ".mon-graf{width:100%;height:auto}.mon-graf path{fill:none;stroke-width:1.8}.mon-graf line.g{stroke:var(--line);stroke-dasharray:3 4}.mon-graf text{font-size:10px;fill:var(--muted)}.mon-graf .my{text-anchor:end}.mon-graf .mx{text-anchor:middle}" +
     ".mon-leg{display:flex;gap:12px;flex-wrap:wrap;font-size:.76rem;color:var(--muted)}.mon-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}" +
     ".mon-gf{width:100%;height:78vh;border:1px solid var(--line);border-radius:10px;background:var(--surface)}" +
