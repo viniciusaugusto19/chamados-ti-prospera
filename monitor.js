@@ -287,7 +287,8 @@ function monGrafana(){
       (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">abrir este painel numa aba nova</a> (só na rede da empresa).' : "");
     fr.hidden = true; return;
   }
-  aviso.innerHTML = 'Só abre na rede da empresa (o Grafana não está na internet). Se aparecer a tela de login do Grafana, entre uma vez neste navegador. <a href="' + esc(url) + '" target="_blank" rel="noopener">abrir em aba nova</a>';
+  aviso.innerHTML = 'Só abre na rede da empresa (o Grafana não está na internet). Na primeira vez em cada navegador: <a href="' + esc(base) + '/login" target="_blank" rel="noopener">abra o Grafana numa aba nova</a>, aceite o aviso de certificado (Avançado → Continuar) e entre com seu usuário; depois volte aqui. ' +
+    (/\/playlists\/play\//.test(sel.value) ? "O rodízio troca de painel a cada 45 s. " : "") + '<a href="' + esc(url) + '" target="_blank" rel="noopener">abrir em tela cheia</a>';
   fr.hidden = false;
   if(fr.getAttribute("src") !== url) fr.setAttribute("src", url);
 }
