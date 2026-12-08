@@ -4,9 +4,17 @@
    compartilhados pela equipe. A IA ajuda a escrever um artigo a partir de
    chamados já resolvidos (um ou vários parecidos) e a achar artigos pelo
    sentido; quem revisa e salva é a pessoa. Os artigos parecidos aparecem
-   também no "Já aconteceu antes" da ficha. */
+   também no "Já aconteceu antes" da ficha.
 
-var KB = {artigos: null, carregando: false, busca: "", sentido: null, aberto: null, editando: null, sug: null, sugCarregando: false};
+   v59: vídeo no artigo — "Ler ou Assistir". O vídeo fica guardado no painel
+   (até 50 MB, balde privado kb-videos) e/ou num link (YouTube, Vimeo, Stream,
+   OneDrive). A IA lê a fala do vídeo: o áudio é tirado aqui no navegador,
+   vai em partes de 4 min para a transcrição (Whisper, mesma cota grátis) e a
+   transcrição com os tempos vira o rascunho do artigo; cada passo leva o
+   tempo do vídeo ([mm:ss]) e um clique nele abre o vídeo naquele ponto. */
+
+var KB = {artigos: null, carregando: false, busca: "", sentido: null, aberto: null, editando: null, sug: null, sugCarregando: false,
+          modo: "ler", modoId: null, arqVideo: null, urlVideo: {}, lendoVideo: false};
 function kbLimpo(t){ return String(t == null ? "" : t).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(); }
 function kbChamado(id){ var r = null; (chamados || []).forEach(function(c){ if(String(c.id) === String(id)) r = c; }); return r; }
 function kbPedir(corpo){
@@ -31,7 +39,7 @@ function kbVisiveis(){
   var ps = kbPalavras(KB.busca);
   if(!ps.length) return l;
   return l.filter(function(a){
-    var t = semAcento([a.titulo, a.problema, a.causa, a.passos, a.obs, a.categoria, a.palavras].join(" "));
+    var t = semAcento([a.titulo, a.problema, a.causa, a.passos, a.obs, a.categoria, a.palavras, a.transcricao].join(" "));
     return ps.every(function(w){ return t.indexOf(w) !== -1; });
   });
 }
@@ -40,40 +48,117 @@ function kbPintar(){
   var ul = $("kbLista"); if(!ul) return;
   if(!KB.artigos){ ul.innerHTML = ""; return; }
   var l = kbVisiveis();
-  $("kbVazio").hidden = l.length > 0;
-  $("kbVazio").textContent = KB.artigos.length ? "Nenhum artigo com essa busca." : "A base ainda está vazia. Comece pelas sugestões ao lado ou por Novo artigo.";
+  $("kbArtVazio").hidden = l.length > 0;
+  $("kbArtVazio").textContent = KB.artigos.length ? "Nenhum artigo com essa busca." : "A base ainda está vazia. Comece pelas sugestões ao lado ou por Novo artigo.";
   ul.innerHTML = l.map(function(a){
     var sim = kbSim(a.id);
     return '<li class="kb-item' + (String(KB.aberto) === String(a.id) ? " on" : "") + '" data-kb-abrir="' + a.id + '">' +
       '<div class="kb-t"><b>' + esc(a.titulo) + "</b>" + (sim !== null ? '<span class="tag ok">' + Math.round(sim * 100) + "% parecido</span>" : "") + "</div>" +
       '<div class="hint" style="margin:2px 0 0">' + esc([a.categoria, a.palavras].filter(Boolean).join(" · ")) +
-        (a.atualizado_nome ? " · " + esc(String(a.atualizado_nome).split(" ")[0]) + " em " + esc(dataHora(a.atualizado_em)) : "") + "</div></li>";
+        (a.atualizado_nome ? " · " + esc(String(a.atualizado_nome).split(" ")[0]) + " em " + esc(dataHora(a.atualizado_em)) : "") + (kbTemVideo(a) ? " · ▶ vídeo" : "") + "</div></li>";
   }).join("");
   kbPintarArtigo();
 }
 function kbPassos(t){ return String(t || "").split(/\n+/).map(function(x){ return x.replace(/^\s*(\d+[.)-]|[-•*])\s*/, "").trim(); }).filter(Boolean); }
+/* v59: tempo do vídeo no começo do passo, "[02:15] Clique em…" */
+function kbTempo(p){
+  var m = String(p || "").match(/^\s*\[(\d{1,2}):(\d{2})(?::(\d{2}))?\]\s*/);
+  if(!m) return {t: null, txt: String(p || "")};
+  var s = m[3] !== undefined ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : Number(m[1]) * 60 + Number(m[2]);
+  return {t: s, txt: String(p).slice(m[0].length)};
+}
+function kbMmss(s){
+  s = Math.max(0, Math.round(Number(s) || 0));
+  var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60, d = function(n){ return (n < 10 ? "0" : "") + n; };
+  return (h ? h + ":" + d(m) : d(m)) + ":" + d(x);
+}
+function kbYt(u){ var m = String(u || "").match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/); return m ? m[1] : ""; }
+function kbVimeo(u){ var m = String(u || "").match(/vimeo\.com\/(?:video\/)?(\d+)/); return m ? m[1] : ""; }
+function kbTemVideo(a){ return !!(a && (a.video_arquivo || a.video_url)); }
+function kbVideoEndereco(caminho){
+  var c = KB.urlVideo[caminho];
+  if(c && c.ate > Date.now()) return Promise.resolve(c.url);
+  return acPedir({acao: "kb.videoVer", caminho: caminho}).then(function(j){ KB.urlVideo[caminho] = {url: j.url, ate: Date.now() + 50 * 60000}; return j.url; });
+}
+/* o tocador: arquivo guardado > YouTube > Vimeo > link para abrir fora */
+function kbTocador(a, ini, tocar){
+  ini = Math.max(0, Math.round(ini || 0));
+  if(a.video_arquivo) return '<video id="kbPlayer" class="kb-player" controls preload="metadata" playsinline data-ini="' + ini + '"' + (tocar ? ' data-tocar="1"' : "") + "></video>" +
+    '<div class="hint" id="kbPlayerAviso" style="margin:4px 0 0">Carregando o vídeo…</div>';
+  var yt = kbYt(a.video_url), vm = kbVimeo(a.video_url);
+  if(yt) return '<iframe class="kb-player" id="kbPlayer" src="https://www.youtube-nocookie.com/embed/' + yt + "?rel=0&start=" + ini + (tocar ? "&autoplay=1" : "") +
+    '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Vídeo do artigo"></iframe>';
+  if(vm) return '<iframe class="kb-player" id="kbPlayer" src="https://player.vimeo.com/video/' + vm + (tocar ? "?autoplay=1" : "") + "#t=" + ini + 's" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="Vídeo do artigo"></iframe>';
+  return '<div class="kb-fora"><a class="primary" href="' + esc(a.video_url) + '" target="_blank" rel="noopener">Abrir o vídeo</a>' +
+    '<span class="hint" style="margin:0">Esse endereço não toca aqui dentro; os tempos dos passos mostram em que ponto ir.</span></div>';
+}
+function kbTocadorLigar(a){
+  var p = $("kbPlayer"); if(!p || p.tagName !== "VIDEO") return;
+  kbVideoEndereco(a.video_arquivo).then(function(u){
+    if($("kbPlayer") !== p) return;
+    p.src = u;
+    p.addEventListener("loadedmetadata", function(){
+      var ini = Number(p.getAttribute("data-ini")) || 0; if(ini) p.currentTime = ini;
+      if(p.getAttribute("data-tocar")) p.play().catch(function(){});
+      var av = $("kbPlayerAviso"); if(av) av.hidden = true;
+    }, {once: true});
+    p.addEventListener("error", function(){ var av = $("kbPlayerAviso"); if(av){ av.hidden = false; av.textContent = "Este navegador não tocou o vídeo (formato). Baixe e abra no computador: "; var l = document.createElement("a"); l.href = u; l.textContent = "baixar"; l.target = "_blank"; av.appendChild(l); } }, {once: true});
+  }, function(e){ var av = $("kbPlayerAviso"); if(av) av.textContent = "Não consegui abrir o vídeo: " + e.message; });
+}
+/* clique num tempo: vai para Assistir naquele ponto */
+function kbIr(s){
+  var a = kbPorId(KB.aberto); if(!a || !kbTemVideo(a)) return;
+  var p = $("kbPlayer");
+  if(KB.modo === "ver" && p && p.tagName === "VIDEO" && p.src){ p.currentTime = s; p.play().catch(function(){}); p.scrollIntoView({block: "nearest"}); return; }
+  KB.modo = "ver"; KB.ini = s; KB.tocar = true; kbPintarArtigo();
+}
+function kbLinhaPasso(p, comVideo){
+  var x = kbTempo(p);
+  return "<li>" + (x.t !== null && comVideo ? '<button class="kb-tempo" type="button" data-kb-ir="' + x.t + '" title="Ver no vídeo">▶ ' + kbMmss(x.t) + "</button> " : "") + esc(x.txt) + "</li>";
+}
+function kbTranscricao(a, comVideo){
+  if(!a.transcricao) return "";
+  return '<details class="kb-transc"><summary>Transcrição do vídeo</summary><div>' + String(a.transcricao).split(/\n+/).filter(Boolean).map(function(l){
+    var x = kbTempo(l);
+    return "<p>" + (x.t !== null && comVideo ? '<button class="kb-tempo" type="button" data-kb-ir="' + x.t + '">' + kbMmss(x.t) + "</button> " : "") + esc(x.txt) + "</p>";
+  }).join("") + "</div></details>";
+}
 function kbPintarArtigo(){
   var v = $("kbVer"); if(!v) return;
   var a = kbPorId(KB.aberto);
   if(KB.editando){ v.hidden = true; return; }
   if(!a){ v.hidden = true; return; }
   v.hidden = false;
+  if(KB.modoId !== a.id){ KB.modoId = a.id; KB.modo = "ler"; KB.ini = 0; KB.tocar = false; }
+  var vid = kbTemVideo(a), ver = vid && KB.modo === "ver";
+  if(!v.getAttribute("data-kb-del")){
+    v.setAttribute("data-kb-del", "1");
+    v.addEventListener("click", function(e){
+      var t = e.target.closest && e.target.closest("[data-kb-ir],[data-kb-modo]"); if(!t) return;
+      if(t.hasAttribute("data-kb-ir")){ kbIr(Number(t.getAttribute("data-kb-ir")) || 0); return; }
+      KB.modo = t.getAttribute("data-kb-modo"); KB.ini = 0; KB.tocar = false; kbPintarArtigo();
+    });
+  }
   var cs = String(a.chamados || "").split(",").filter(Boolean);
   v.innerHTML = '<div class="i2-cab"><h3 style="margin:0">' + esc(a.titulo) + '</h3><span>' +
       '<button class="mini" type="button" id="kbCopiar">copiar</button> <button class="mini" type="button" id="kbEditar">editar</button> ' +
       '<button class="mini danger" type="button" id="kbApagar">apagar</button></span></div>' +
     (a.categoria ? '<div class="hint" style="margin:0 0 8px">' + esc(a.categoria) + "</div>" : "") +
+    (vid ? '<div class="kb-modos" role="tablist"><button type="button" role="tab" data-kb-modo="ler" aria-selected="' + !ver + '">Ler</button>' +
+      '<button type="button" role="tab" data-kb-modo="ver" aria-selected="' + ver + '">▶ Assistir</button></div>' : "") +
+    (ver ? kbTocador(a, KB.ini, KB.tocar) + "<h4>Passos</h4><ol class=\"kb-passos\">" + kbPassos(a.passos).map(function(p){ return kbLinhaPasso(p, true); }).join("") + "</ol>" + kbTranscricao(a, true) :
     (a.problema ? "<h4>Problema</h4><p>" + esc(a.problema) + "</p>" : "") +
     (a.causa ? "<h4>Causa</h4><p>" + esc(a.causa) + "</p>" : "") +
-    "<h4>Como resolver</h4><ol>" + kbPassos(a.passos).map(function(p){ return "<li>" + esc(p) + "</li>"; }).join("") + "</ol>" +
-    (a.obs ? "<h4>Observações</h4><p>" + esc(a.obs) + "</p>" : "") +
+    "<h4>Como resolver</h4><ol>" + kbPassos(a.passos).map(function(p){ return kbLinhaPasso(p, vid); }).join("") + "</ol>" +
+    (a.obs ? "<h4>Observações</h4><p>" + esc(a.obs) + "</p>" : "") + kbTranscricao(a, vid)) +
     (cs.length ? '<div class="hint">Feito a partir dos chamados: ' + cs.map(function(id){ return '<a href="#" data-kb-chamado="' + esc(id) + '">#' + esc(id) + "</a>"; }).join(", ") + "</div>" : "") +
     '<div class="hint">' + (a.criado_nome ? "Criado por " + esc(a.criado_nome) + " em " + esc(dataHora(a.criado_em)) : "") +
       (a.atualizado_nome && a.atualizado_em !== a.criado_em ? " · atualizado por " + esc(a.atualizado_nome) + " em " + esc(dataHora(a.atualizado_em)) : "") + "</div>";
+  if(ver){ KB.tocar = false; kbTocadorLigar(a); }
   $("kbEditar").addEventListener("click", function(){ kbEditor(a); });
   $("kbCopiar").addEventListener("click", function(){
     var t = a.titulo + "\n\n" + (a.problema ? "Problema: " + a.problema + "\n" : "") + (a.causa ? "Causa: " + a.causa + "\n" : "") +
-      "\nComo resolver:\n" + kbPassos(a.passos).map(function(p, i){ return (i + 1) + ". " + p; }).join("\n") + (a.obs ? "\n\nObservações: " + a.obs : "");
+      "\nComo resolver:\n" + kbPassos(a.passos).map(function(p, i){ var x = kbTempo(p); return (i + 1) + ". " + x.txt + (x.t !== null ? " (vídeo " + kbMmss(x.t) + ")" : ""); }).join("\n") + (a.video_url ? "\n\nVídeo: " + a.video_url : "") + (a.obs ? "\n\nObservações: " + a.obs : "");
     try{ navigator.clipboard.writeText(t).then(function(){ toast("Artigo copiado."); }); }catch(e){ prompt("Copie:", t); }
   });
   $("kbApagar").addEventListener("click", function(){
@@ -98,22 +183,45 @@ function kbEditor(a, chamadosOrigem){
     '<div class="field" style="margin-top:10px"><label for="kbPassosIn">Como resolver (um passo por linha)</label><textarea id="kbPassosIn" rows="6"></textarea></div>' +
     '<div class="field" style="margin-top:10px"><label for="kbObs">Observações</label><textarea id="kbObs" rows="2"></textarea></div>' +
     '<div class="field" style="margin-top:10px"><label for="kbChamados">Chamados de origem</label><input type="text" id="kbChamados" placeholder="números separados por vírgula"></div>' +
+    '<fieldset class="kb-video"><legend>Vídeo (opcional) — quem abrir escolhe entre ler e assistir</legend>' +
+      '<div class="field"><label for="kbVideoUrl">Link do vídeo</label><input type="url" id="kbVideoUrl" maxlength="500" placeholder="https://youtu.be/…, Vimeo, Stream ou OneDrive"></div>' +
+      '<div class="lote-topo" style="margin:8px 0 0"><label class="ghost kb-arq" tabindex="0">Escolher arquivo de vídeo<input type="file" id="kbVideoArq" accept="video/*,.mov,.mkv" hidden></label>' +
+        '<button class="ghost i2-btn" type="button" id="kbVideoLer" disabled title="A IA ouve a fala do vídeo e escreve o artigo com os passos e os tempos">Ler o vídeo com a IA</button>' +
+        '<label class="hint kb-guardar" style="margin:0"><input type="checkbox" id="kbVideoGuardar" checked> guardar o arquivo no painel (até 50 MB)</label></div>' +
+      '<div class="hint" id="kbVideoArqInfo" style="margin:6px 0 0"></div><div class="hint" id="kbVideoAviso" style="margin:4px 0 0"></div></fieldset>' +
     '<div class="lote-topo" style="margin-top:12px"><button class="primary" type="button" id="kbSalvar">Salvar na base</button>' +
       '<button class="ghost" type="button" id="kbCancelar">Cancelar</button><span class="hint" id="kbEdAviso" style="margin:0"></span></div>';
   $("kbTitulo").value = x.titulo || ""; $("kbCategoria").value = x.categoria || ""; $("kbPalavrasIn").value = x.palavras || "";
   $("kbProblema").value = x.problema || ""; $("kbCausa").value = x.causa || ""; $("kbPassosIn").value = x.passos || "";
   $("kbObs").value = x.obs || ""; $("kbChamados").value = (chamadosOrigem || String(x.chamados || "").split(",").filter(Boolean)).join(", ");
+  $("kbVideoUrl").value = x.video_url || "";
+  KB.arqVideo = null; x.video_novo = x.video_arquivo || "";
+  kbVideoInfo();
+  $("kbVideoArq").addEventListener("change", function(){
+    KB.arqVideo = this.files && this.files[0] || null; kbVideoInfo();
+    if(KB.arqVideo && KB.lerAoEscolher){ KB.lerAoEscolher = false; kbLerVideo(); }
+  });
+  e.querySelector(".kb-arq").addEventListener("keydown", function(ev){ if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); $("kbVideoArq").click(); } });
+  $("kbVideoLer").addEventListener("click", kbLerVideo);
+  $("kbVideoArqInfo").addEventListener("click", function(ev){ if(ev.target.id === "kbVideoTirar"){ ev.preventDefault(); x.video_novo = ""; kbVideoInfo(); } });
   ["kbProblema", "kbPassosIn"].forEach(function(id){ if(typeof i2DitarMontar === "function") i2DitarMontar(id); });
   $("kbCancelar").addEventListener("click", function(){ KB.editando = null; e.hidden = true; kbPintarArtigo(); });
   $("kbSalvar").addEventListener("click", function(){
     var b = this, av = $("kbEdAviso");
     var art = {acao: "kb.salvar", id: x.id || 0, titulo: $("kbTitulo").value, categoria: $("kbCategoria").value, palavras: $("kbPalavrasIn").value,
       problema: $("kbProblema").value, causa: $("kbCausa").value, passos: $("kbPassosIn").value, obs: $("kbObs").value,
-      chamados: $("kbChamados").value.split(/[^0-9]+/).filter(Boolean).map(Number)};
+      chamados: $("kbChamados").value.split(/[^0-9]+/).filter(Boolean).map(Number),
+      video_url: $("kbVideoUrl").value.trim(), transcricao: x.transcricao || ""};
     if(!art.titulo.trim()){ av.textContent = "Dê um título."; return; }
     if(!art.passos.trim() && !art.problema.trim()){ av.textContent = "Escreva o problema e os passos."; return; }
-    b.disabled = true; b.textContent = "Salvando…"; av.textContent = "";
-    kbPedir(art).then(function(){
+    if(art.video_url && !/^https:\/\//i.test(art.video_url)){ av.textContent = "O link do vídeo precisa começar com https://"; return; }
+    if(KB.lendoVideo){ av.textContent = "Espere a IA terminar de ler o vídeo."; return; }
+    var subir = KB.arqVideo && $("kbVideoGuardar").checked && !$("kbVideoGuardar").disabled && x.video_subido !== KB.arqVideo;
+    b.disabled = true; b.textContent = subir ? "Enviando o vídeo…" : "Salvando…"; av.textContent = "";
+    (subir ? kbSubirVideo(KB.arqVideo, function(t){ b.textContent = t; }).then(function(cam){ x.video_novo = cam; x.video_subido = KB.arqVideo; }) : Promise.resolve()).then(function(){
+      art.video_arquivo = x.video_novo || ""; b.textContent = "Salvando…";
+      return kbPedir(art);
+    }).then(function(){
       toast("Artigo salvo na base."); KB.editando = null; e.hidden = true; KB.sug = null;
       acPedir({acao: "kb.listar"}).then(function(j){
         KB.artigos = j.artigos || [];
@@ -124,6 +232,102 @@ function kbEditor(a, chamadosOrigem){
     }, function(er){ av.textContent = "Não salvou: " + er.message; }).then(function(){ b.disabled = false; b.textContent = "Salvar na base"; });
   });
   e.scrollIntoView({block: "start"});
+}
+/* ---------- v59: vídeo no editor ---------- */
+function kbTamanho(n){ return n >= 1048576 ? (Math.round(n / 104857.6) / 10).toString().replace(".", ",") + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
+function kbVideoInfo(){
+  var x = KB.editando || {}, f = KB.arqVideo, info = $("kbVideoArqInfo"), g = $("kbVideoGuardar"); if(!info) return;
+  var partes = [];
+  if(x.video_novo) partes.push('Arquivo guardado no painel ✓ <a href="#" id="kbVideoTirar">tirar do artigo</a>');
+  if(f){
+    var grande = f.size > 50 * 1048576;
+    partes.push("Escolhido: " + esc(f.name) + " (" + kbTamanho(f.size) + ")" + (grande ? " — passa de 50 MB, não dá para guardar no painel: use um link para assistir. A IA ainda consegue ler." : ""));
+    g.disabled = grande; if(grande) g.checked = false;
+  } else g.disabled = false;
+  info.innerHTML = partes.join("<br>");
+  $("kbVideoLer").disabled = !f || KB.lendoVideo;
+}
+function kbSubirVideo(f, passo){
+  var tipo = (f.type || (/\.mov$/i.test(f.name) ? "video/quicktime" : /\.webm$/i.test(f.name) ? "video/webm" : "video/mp4")).toLowerCase();
+  return acPedir({acao: "kb.videoEnvio", tipo: tipo, tamanho: f.size, nome: f.name}).then(function(j){
+    if(passo) passo("Enviando o vídeo (" + kbTamanho(f.size) + ")…");
+    return fetch(j.envio, {method: "PUT", headers: {"apikey": SERVIDOR.chave, "Content-Type": tipo, "x-upsert": "false"}, body: f}).then(function(r){
+      if(!r.ok) return r.text().then(function(t){ throw new Error("o armazenamento recusou o vídeo (" + r.status + ") " + String(t).slice(0, 120)); });
+      return j.caminho;
+    });
+  });
+}
+/* o áudio do vídeo, em 16 kHz mono, tirado aqui no navegador (o vídeo não sai daqui para ser lido) */
+function kbAudioDoVideo(f, aviso){
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC || !window.OfflineAudioContext) return Promise.reject(new Error("este navegador não consegue tirar o áudio do vídeo. Use o Chrome ou o Edge."));
+  if(f.size > 400 * 1048576) return Promise.reject(new Error("vídeo grande demais para ler aqui (mais de 400 MB). Corte o trecho que interessa."));
+  aviso("Tirando o áudio do vídeo…");
+  return f.arrayBuffer().then(function(buf){
+    var ctx = new AC();
+    return new Promise(function(ok, falha){
+      ctx.decodeAudioData(buf, ok, function(){ falha(new Error("não consegui tirar o áudio desse vídeo (formato não suportado ou vídeo sem som).")); });
+    }).then(function(aud){ try{ ctx.close(); }catch(e){} return aud; }, function(e){ try{ ctx.close(); }catch(x){} throw e; });
+  }).then(function(aud){
+    if(aud.duration > 45 * 60) throw new Error("o vídeo passa de 45 minutos. Corte o trecho que interessa.");
+    var hz = 16000, off = new OfflineAudioContext(1, Math.max(1, Math.ceil(aud.duration * hz)), hz);
+    var src = off.createBufferSource(); src.buffer = aud; src.connect(off.destination); src.start(0);
+    return off.startRendering().then(function(r){ return {dados: r.getChannelData(0), hz: hz, dur: aud.duration}; });
+  });
+}
+function kbWav(d, hz){
+  var n = d.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  var w = function(o, t){ for(var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, hz, true); v.setUint32(28, hz * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  for(var i = 0; i < n; i++){ var x = Math.max(-1, Math.min(1, d[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); }
+  return new Blob([buf], {type: "audio/wav"});
+}
+function kbBase64(blob){
+  return new Promise(function(ok, falha){ var r = new FileReader(); r.onload = function(){ ok(String(r.result).replace(/^data:[^,]*,/, "")); };
+    r.onerror = function(){ falha(new Error("falha ao preparar o áudio")); }; r.readAsDataURL(blob); });
+}
+function kbSilencio(d){ var s = 0, n = 0; for(var i = 0; i < d.length; i += 4){ s += d[i] * d[i]; n++; } return !n || Math.sqrt(s / n) < 0.003; }
+var KB_PARTE = 240;              /* segundos por pedaço: ~7,7 MB de WAV, abaixo do limite da transcrição */
+var KB_NEURONS_MIN = 46.63;      /* cota grátis por minuto de fala (igual ao áudio do WhatsApp) */
+function kbLerVideo(){
+  var f = KB.arqVideo, x = KB.editando; if(!f || !x || KB.lendoVideo) return;
+  var av = $("kbVideoAviso"), aviso = function(t){ if(av) av.textContent = t; };
+  var cheio = ["kbTitulo", "kbProblema", "kbCausa", "kbPassosIn", "kbObs"].some(function(id){ return $(id).value.trim(); });
+  KB.lendoVideo = true; kbVideoInfo();
+  var fim = function(){ KB.lendoVideo = false; kbVideoInfo(); };
+  kbAudioDoVideo(f, aviso).then(function(a){
+    var min = a.dur / 60, cota = Math.round(min * KB_NEURONS_MIN);
+    if(cota > 700 && !confirm("O vídeo tem " + Math.round(min) + " min. Ler a fala usa cerca de " + cota + " da cota grátis de IA de hoje (10.000). Continuar?")) throw new Error("cancelado.");
+    var linhas = [], i = 0, partes = Math.ceil(a.dur / KB_PARTE);
+    var prox = function(){
+      if(i >= partes) return Promise.resolve();
+      var ini = i * KB_PARTE, fimP = Math.min(a.dur, ini + KB_PARTE), d = a.dados.subarray(Math.floor(ini * a.hz), Math.floor(fimP * a.hz)); i++;
+      if(kbSilencio(d)) return prox();
+      aviso("Ouvindo o vídeo" + (partes > 1 ? ": parte " + i + " de " + partes : "") + "…");
+      return kbBase64(kbWav(d, a.hz)).then(function(b64){
+        return kbPedir({acao: "ia.transcrever", audio: b64, conversa: "base de conhecimento", nome: f.name, segundos: Math.round(fimP - ini), comTempo: true});
+      }).then(function(j){
+        if(j.segmentos && j.segmentos.length) j.segmentos.forEach(function(sg){ linhas.push("[" + kbMmss(ini + sg.s) + "] " + sg.t); });
+        else if(j.texto) linhas.push("[" + kbMmss(ini) + "] " + j.texto);
+        return prox();
+      });
+    };
+    return prox().then(function(){
+      if(!linhas.join(" ").replace(/\[[0-9:]+\]/g, "").trim()) throw new Error("não ouvi fala nesse vídeo. Se for uma gravação de tela sem narração, escreva os passos ou grave de novo explicando em voz alta.");
+      x.transcricao = linhas.join("\n");
+      aviso("Transcrição pronta (" + linhas.length + " trechos). Escrevendo o artigo…");
+      return kbPedir({acao: "kb.gerarVideo", transcricao: x.transcricao, nome: f.name});
+    });
+  }).then(function(j){
+    var ar = j.artigo || {};
+    if(cheio && !confirm("Trocar o texto do artigo pelo que a IA escreveu a partir do vídeo? (Cancelar guarda só a transcrição.)")){
+      aviso("Transcrição guardada no artigo; o texto ficou como estava. Salve para gravar."); return;
+    }
+    $("kbTitulo").value = ar.titulo || $("kbTitulo").value; $("kbProblema").value = ar.problema || ""; $("kbCausa").value = ar.causa || "";
+    $("kbPassosIn").value = ar.passos || ""; $("kbObs").value = ar.obs || ""; if(ar.palavras) $("kbPalavrasIn").value = ar.palavras;
+    aviso("Rascunho escrito pela IA a partir da fala do vídeo, com o tempo de cada passo. Leia, corrija e salve.");
+  }).catch(function(e){ aviso(/cancelado/.test(e.message) ? "Leitura cancelada." : "Não deu para ler o vídeo: " + e.message); }).then(fim, fim);
 }
 /* rascunho pela IA a partir de chamados resolvidos */
 function kbGerar(ids, botao){
@@ -211,9 +415,10 @@ function kbFichaMontar(){
     '<div class="card" style="padding:13px 16px"><div class="lote-topo" style="margin:0">' +
       '<input type="text" id="kbBusca" placeholder="Buscar por palavras (título, problema, passos…)" autocomplete="off" style="flex:1 1 240px">' +
       '<button class="ghost i2-btn" type="button" id="kbSentido">Buscar pelo sentido</button>' +
+      '<button class="ghost i2-btn" type="button" id="kbNovoVideo" title="Escolha um vídeo explicando a solução: a IA ouve e escreve o artigo">Novo a partir de vídeo</button>' +
       '<button class="primary" type="button" id="kbNovo">Novo artigo</button>' +
       '<span class="hint" id="kbStatus" style="margin:0"></span></div></div>' +
-    '<div class="kb-grade"><div class="card"><h3>Artigos</h3><ul class="kb-lista" id="kbLista"></ul><div class="hint" id="kbVazio" style="margin:4px 0 0" hidden></div></div>' +
+    '<div class="kb-grade"><div class="card"><h3>Artigos</h3><ul class="kb-lista" id="kbLista"></ul><div class="hint" id="kbArtVazio" style="margin:4px 0 0" hidden></div></div>' +
       '<div><div class="card" id="kbEditor" hidden></div><div class="card kb-ver" id="kbVer" hidden></div>' +
       '<div class="card"><h3>Sugestões: chamados resolvidos que ainda não viraram artigo</h3><div id="kbSug"><div class="hint">Carregando…</div></div></div></div></div>';
   var painel = $("tab-documentar"); painel.parentNode.insertBefore(s, painel.nextSibling);
@@ -242,9 +447,10 @@ function kbFichaMontar(){
     }, function(e){ toast(e.message); }).then(function(){ bt.disabled = false; bt.textContent = "Buscar pelo sentido"; });
   });
   $("kbNovo").addEventListener("click", function(){ kbEditor(null); });
+  $("kbNovoVideo").addEventListener("click", function(){ kbEditor(null); KB.lerAoEscolher = true; $("kbVideoArq").click(); });
   $("kbLista").addEventListener("click", function(e){
     var li = e.target.closest && e.target.closest("[data-kb-abrir]"); if(!li) return;
-    KB.aberto = li.getAttribute("data-kb-abrir"); KB.editando = null; $("kbEditor").hidden = true; kbPintar();
+    KB.aberto = li.getAttribute("data-kb-abrir"); KB.editando = null; KB.lerAoEscolher = false; $("kbEditor").hidden = true; kbPintar();
     if(window.innerWidth < 1000) $("kbVer").scrollIntoView({block: "start"});
   });
   s.addEventListener("click", function(e){
@@ -268,6 +474,16 @@ function kbFichaMontar(){
     ".kb-ver h4{margin:14px 0 4px;font-size:.86rem;color:var(--muted)}.kb-ver p{margin:0;white-space:pre-wrap}.kb-ver ol{margin:0;padding-left:20px;line-height:1.6}" +
     ".kb-sug{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}" +
     ".kb-sug>li{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:9px 11px;border:1px solid var(--line);border-radius:10px;font-size:.84rem}" +
-    ".kb-sug ul{margin:4px 0 0;padding-left:16px}#kbSug h4{margin:0 0 8px;font-size:.88rem}";
+    ".kb-sug ul{margin:4px 0 0;padding-left:16px}#kbSug h4{margin:0 0 8px;font-size:.88rem}" +
+    ".kb-modos{display:inline-flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:10px;margin:2px 0 10px}" +
+    ".kb-modos button{border:0;background:transparent;color:var(--fg);padding:6px 14px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}" +
+    ".kb-modos button[aria-selected=\"true\"]{background:var(--accent);color:#fff}" +
+    ".kb-player{display:block;width:100%;aspect-ratio:16/9;max-height:62vh;border:0;border-radius:10px;background:#000}" +
+    ".kb-fora{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px;border:1px dashed var(--line);border-radius:10px}" +
+    ".kb-tempo{border:1px solid var(--line);background:var(--surface-2);color:var(--fg);border-radius:999px;padding:1px 8px;font:inherit;font-size:.78rem;font-variant-numeric:tabular-nums;cursor:pointer}" +
+    ".kb-tempo:hover{border-color:var(--accent)}.kb-passos li{margin:3px 0}" +
+    ".kb-transc{margin-top:14px}.kb-transc summary{cursor:pointer;color:var(--muted);font-size:.86rem}.kb-transc div{max-height:40vh;overflow:auto;margin-top:6px}.kb-transc p{margin:2px 0;font-size:.86rem}" +
+    ".kb-video{margin:12px 0 0;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.kb-video legend{font-size:.86rem;color:var(--muted);padding:0 6px}" +
+    ".kb-arq{display:inline-flex;align-items:center;cursor:pointer}.kb-guardar{display:inline-flex;gap:6px;align-items:center}";
   document.head.appendChild(st);
 })(0);
