@@ -137,7 +137,7 @@ function csBaixar(){
 /* devolve quantos itens entraram de cada coisa; nunca tira nada */
 function csRestaurar(copia){
   if(!copia || copia.app !== "chamados-ti" || !copia.dados || typeof copia.dados !== "object")
-    throw new Error("este arquivo não é uma cópia do Chamados TI");
+    throw new Error("este arquivo não é uma cópia do Nexo Prospera (Chamados TI)");
   var d = copia.dados, n = {anotacoes: 0, modelos: 0, favoritos: 0, cronometros: 0, locais: 0, ajustes: 0};
   var lista = function(x){ return Array.isArray(x) ? x : []; };
 
