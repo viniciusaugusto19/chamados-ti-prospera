@@ -274,9 +274,13 @@ function capWaReceber(conversa, texto, versao){
   /* conversa já lida antes: quem decide se há algo novo é a seção 10 (as
      regras juntam mensagens seguidas e podem esconder a última) */
   var lido = capIaLido(conversa || "WhatsApp Web");
-  if(novos.length || lido) CAP_AUTO[conversa || "WhatsApp Web"] = 1;
-  if((novos.length || lido) && capIa.ligada) capIaInterpretar([conversa || "WhatsApp Web"]);
-  else if(novos.length && !capIa.conferido && SERVIDOR.url) toast("Conversa recebida. A IA lê assim que a conexão com o servidor terminar…");
+  /* v63: toda conversa recebida vai para a IA, e não só as em que as regras
+     acharam pedido: as regras não reconhecem todo jeito de pedir, e a conversa
+     ficava de fora sem aviso */
+  var temTexto = !!String(texto || "").trim();
+  if(temTexto) CAP_AUTO[conversa || "WhatsApp Web"] = 1;
+  if(temTexto && capIa.ligada) capIaInterpretar([conversa || "WhatsApp Web"]);
+  else if(temTexto && !capIa.conferido && SERVIDOR.url) toast("Conversa recebida. A IA lê assim que a conexão com o servidor terminar…");
   else if(!novos.length && lido) capIaAvisarPulo([{conv: conversa, pula: "nada novo", lido: lido}]);
   else toast(novos.length ? conversa + ": " + pedidos + (pedidos === 1 ? " pedido" : " pedidos") +
     (entraram < novos.length ? " (" + (novos.length - entraram) + " já estavam na lista)" : "") + ". Confira e mande para a fila."
@@ -808,9 +812,10 @@ function capIaFatiar(conv, modo){
   }
   var texto = capIaFormatar(novas);
   while(texto.length > 110000 && novas.length > 1){ novas = novas.slice(Math.ceil(novas.length / 10)); texto = capIaFormatar(novas); }
-  var temTI = novas.some(function(m){ return m.ti; });
-  var temPedido = novas.some(function(m){ return !m.ti && (RE_PALAVRAS.test(m.texto) || /\?/.test(m.texto)); });
-  var pula = !novas.length ? "nada novo" : (modo !== "forcar" && modo !== "tudo" && !temTI && !temPedido ? "sem pedido" : "");
+  /* v63: não pula mais a conversa "sem cara de pedido" (palavra-chave ou "?"):
+     pedido escrito de outro jeito ficava de fora e a conversa era marcada como
+     lida sem a IA ter lido. Só não chama a IA quando não há nada novo. */
+  var pula = !novas.length ? "nada novo" : "";
   return {msgs: msgs, novas: novas, lido: lido, pula: pula, texto: texto, contexto: antes.length ? capIaFormatar(antes) : ""};
 }
 function capIaMarcar(conv, msgs){
