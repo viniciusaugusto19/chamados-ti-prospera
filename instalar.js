@@ -55,7 +55,7 @@ window.addEventListener("beforeinstallprompt", function(e){
 window.addEventListener("appinstalled", function(){
   instOferta = null;
   pintarInstalar();
-  toast("Instalado. Procure por Nexo Prospera no menu Iniciar.");
+  toast("Instalado. Procure por Prospera PulseDesk no menu Iniciar.");
 });
 if($("btnInstalar")) $("btnInstalar").addEventListener("click", instalar);
 if($("btnInstalar2")) $("btnInstalar2").addEventListener("click", instalar);
