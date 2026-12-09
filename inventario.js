@@ -433,7 +433,7 @@ var invMarcados = {};
       '<button class="ghost" type="button" id="invMarcarTodos">Marcar os da lista</button>' +
       '<button class="ghost" type="button" id="invLimparMarcas">Desmarcar</button>' +
       '<button class="primary" type="button" id="invImprimir">Imprimir etiquetas com QR</button></div>' +
-    '<div class="hint" id="invDicaEt">Cola-se a etiqueta no equipamento. Ler o QR com o celular abre o Chamados TI em Abrir chamado, com o equipamento já preenchido (precisa estar logado e com o Bitrix ligado).</div></div>' +
+    '<div class="hint" id="invDicaEt">Cola-se a etiqueta no equipamento. Ler o QR com o celular abre o Nexo Prospera em Abrir chamado, com o equipamento já preenchido (precisa estar logado e com o Bitrix ligado).</div></div>' +
     '<div class="tablewrap"><table><thead><tr><th style="width:28px"></th><th>Equipamento</th><th>Série</th><th>Pessoa</th><th>Local</th><th>Situação</th><th>Garantia</th><th>Remoto</th><th></th></tr></thead>' +
     '<tbody id="invCorpo"></tbody></table></div>';
   var painel = $("tab-painel");
