@@ -539,7 +539,7 @@ function qrAbrir(){
   var st = $("qrStatus");
   if(!INV.itens && !INV.carregando && typeof invCarregar === "function") invCarregar().then(invTudo, function(){});
   if(!("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    st.textContent = "Este navegador não lê QR pela página (o iPhone e o Firefox não leem). Use a câmera normal do celular — o QR da etiqueta abre o Chamados TI direto — ou digite a série abaixo.";
+    st.textContent = "Este navegador não lê QR pela página (o iPhone e o Firefox não leem). Use a câmera normal do celular — o QR da etiqueta abre o Nexo Prospera direto — ou digite a série abaixo.";
     $("qrManual").focus();
     return;
   }
