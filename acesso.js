@@ -7,6 +7,9 @@
    - o webhook do Bitrix de cada um fica guardado no servidor, e é o servidor
      que fala com o Bitrix, depois de conferir quem está pedindo;
    - quem administra cria os usuários aqui mesmo, na aba Usuários.
+   - v61: o sistema passa a se chamar Nexo Prospera. Na aba Usuários sai um
+     convite: um link de uso único (vale 7 dias) que a TI manda pelo Outlook ou
+     copia; quem abre cria a própria senha, sem ninguém da TI vê-la.
 
    A senha é conferida no servidor, nunca aqui. O que esta página guarda é só a
    sessão (a chave que o servidor entrega depois do login).
@@ -22,6 +25,8 @@ var acSessao = load(K.sessao, null);   /* {acesso, renova, expira, email} */
 var acEu = null;                       /* o que o servidor diz de quem entrou */
 var acRenovando = null;
 var acModo = "";
+var AC_SISTEMA = "Nexo Prospera";
+var acConvite = "", acConviteDados = null;   /* código do link de convite e o que o servidor disse dele */
 
 function acBase(){ return String(SERVIDOR.url).replace(/\/+$/, ""); }
 
@@ -71,6 +76,17 @@ function acPedir(corpo){
       e.status = res.st;
       throw e;
     }
+    return res.j;
+  });
+}
+/* pedido sem login (convite): vai só com a chave pública, como a avaliação */
+function acPublico(corpo){
+  return fetch(acBase() + "/functions/v1/chamados", {
+    method: "POST", headers: {"apikey": SERVIDOR.chave, "Content-Type": "application/json"}, body: JSON.stringify(corpo)
+  }).then(function(r){
+    return r.json().then(function(j){ return {st: r.status, j: j || {}}; }, function(){ return {st: r.status, j: {}}; });
+  }).then(function(res){
+    if(res.st >= 400){ var e = new Error(res.j.erro || ("o servidor respondeu " + res.st)); e.status = res.st; throw e; }
     return res.j;
   });
 }
@@ -139,32 +155,41 @@ function acTela(modo, msg){
   acModo = modo;
   var t = $("acTela");
   var mostra = function(id, sim){ $(id).hidden = !sim; };
-  var fechada = modo === "entrar" || modo === "obrigatoria";
+  var fechada = modo === "entrar" || modo === "obrigatoria" || modo === "convite";
   t.hidden = !modo;
   t.className = fechada ? "" : "leve";
   document.body.classList.toggle("ac-fechado", fechada);
   document.body.style.visibility = "";
   if(!modo) return;
-  mostra("acCampoEmail", modo === "entrar"); mostra("acCampoSenha", modo === "entrar");
-  mostra("acCampoNova", modo === "obrigatoria" || modo === "trocar");
-  mostra("acCampoNova2", modo === "obrigatoria" || modo === "trocar");
+  var convite = modo === "convite";
+  mostra("acCampoEmail", modo === "entrar" || convite); mostra("acCampoSenha", modo === "entrar");
+  $("acEmail").readOnly = convite;
+  if(convite) $("acEmail").value = acConviteDados ? acConviteDados.email : "";
+  mostra("acCampoNova", modo === "obrigatoria" || modo === "trocar" || convite);
+  mostra("acCampoNova2", modo === "obrigatoria" || modo === "trocar" || convite);
   mostra("acFechar", modo === "conta" || modo === "trocar");
   mostra("acBtnSair", modo === "conta" || modo === "obrigatoria");
   mostra("acBtnTrocar", modo === "conta");
   mostra("acOk", modo !== "conta");
-  $("acTitulo").textContent = {entrar: "Chamados TI", obrigatoria: "Defina a sua senha",
-                               trocar: "Trocar senha", conta: "Sua conta"}[modo];
+  $("acTitulo").textContent = {entrar: AC_SISTEMA, obrigatoria: "Defina a sua senha",
+                               trocar: "Trocar senha", conta: "Sua conta", convite: "Bem-vindo ao " + AC_SISTEMA}[modo];
   $("acSub").textContent = {
+    convite: !acConviteDados ? "Conferindo o seu convite…"
+      : "Olá, " + String(acConviteDados.nome || "").split(" ")[0] + "! Crie a sua senha para entrar. " +
+        "Daqui em diante você entra com este e-mail e a senha que escolher agora." +
+        (acSessao && acSessao.email && acSessao.email !== acConviteDados.email ? " (Quem estava conectado neste navegador, " + acSessao.email + ", vai sair.)" : ""),
     entrar: "Entre com o e-mail e a senha que a TI cadastrou para você.",
     obrigatoria: "Você entrou com a senha provisória. Escolha a sua para continuar.",
     trocar: "A nova senha vale a partir do próximo acesso.",
     conta: acEu ? acEu.nome + " · " + acEu.email + " · " + (acEu.papel === "admin" ? "administrador" : "atendente") +
                   (acEu.tem_webhook ? " · Bitrix: " + (acEu.bitrix_nome || "ligado") : " · Bitrix ainda não ligado") : ""
   }[modo];
-  $("acOk").textContent = modo === "entrar" ? "Entrar" : "Salvar senha";
+  $("acOk").textContent = modo === "entrar" ? "Entrar" : (convite ? "Criar senha e entrar" : "Salvar senha");
+  $("acOk").disabled = convite && !acConviteDados;
   $("acMsg").textContent = msg || "";
   $("acSenha").value = ""; $("acNova").value = ""; $("acNova2").value = "";
   var foco = modo === "entrar" ? ($("acEmail").value ? "acSenha" : "acEmail") : (modo === "conta" ? "acFechar" : "acNova");
+  if(convite && !acConviteDados) return;
   $(foco).focus();
 }
 function acOcupado(sim){ $("acOk").disabled = sim; }
@@ -204,9 +229,44 @@ function acTrocar(){
     if(acSessao) $("acMsg").textContent = e.message;
   });
 }
+/* ---------------- v61: convite (link de uso único para criar a senha) ---------------- */
+function acAbrirConvite(){
+  acConviteDados = null;
+  acTela("convite");
+  acPublico({acao: "convite.ver", token: acConvite}).then(function(r){
+    acConviteDados = r;
+    acTela("convite");
+  }, function(e){
+    acConvite = "";
+    if(acSessao && acSessao.acesso){ acTela(""); acPintarConta(); acChegar(); toast(e.message); return; }
+    acTela("entrar", e.message);
+  });
+}
+function acAceitarConvite(){
+  var a = $("acNova").value, b = $("acNova2").value;
+  if(a.length < AC_SENHA_MIN){ $("acMsg").textContent = "A senha precisa de pelo menos " + AC_SENHA_MIN + " caracteres."; return; }
+  if(a !== b){ $("acMsg").textContent = "As duas senhas não são iguais."; return; }
+  acOcupado(true);
+  acPublico({acao: "convite.aceitar", token: acConvite, senha: a}).then(function(r){
+    acConvite = "";
+    /* quem estava conectado neste navegador sai; entra a pessoa do convite */
+    acLimpar();
+    $("acEmail").readOnly = false; $("acEmail").value = r.email;
+    return acLogin("token?grant_type=password", {email: r.email, password: a}).then(function(res){
+      if(!res.ok || !res.j.access_token){ acOcupado(false); acTela("entrar", "Senha criada. Entre com ela."); return; }
+      acGuardar(res.j, r.email);
+      return acChegar().then(function(){ acOcupado(false); toast("Senha criada. Bem-vindo ao " + AC_SISTEMA + "!"); });
+    });
+  }, function(e){
+    acOcupado(false);
+    $("acMsg").textContent = e.message;
+    if(e.status === 410 || e.status === 404 || e.status === 403){ acConvite = ""; acConviteDados = null; setTimeout(function(){ acTela("entrar", e.message); }, 2500); }
+  });
+}
 $("acForm").addEventListener("submit", function(e){
   e.preventDefault();
   if(acModo === "entrar") acEntrar(); else if(acModo === "obrigatoria" || acModo === "trocar") acTrocar();
+  else if(acModo === "convite" && acConviteDados) acAceitarConvite();
 });
 $("acFechar").addEventListener("click", function(){ acTela(""); });
 $("acBtnSair").addEventListener("click", acSair);
@@ -319,17 +379,20 @@ function acPintarAbaUsuarios(){
   var sec = document.createElement("section");
   sec.id = "tab-usuarios"; sec.hidden = true;
   sec.innerHTML = "<h2>Usuários</h2>" +
-    '<p class="lead">Quem pode entrar no Chamados TI. Não há cadastro aberto: só entra quem for criado aqui.</p>' +
+    '<p class="lead">Quem pode entrar no ' + AC_SISTEMA + '. Não há cadastro aberto: só entra quem for criado aqui.</p>' +
     '<div class="card"><h3>Novo usuário</h3><div class="grid g3">' +
       '<div class="field"><label for="acNovoNome">Nome</label><input type="text" id="acNovoNome" maxlength="80" autocomplete="off"></div>' +
       '<div class="field"><label for="acNovoEmail">E-mail</label><input type="text" inputmode="email" autocapitalize="off" spellcheck="false" id="acNovoEmail" autocomplete="off"></div>' +
       '<div class="field"><label for="acNovoPapel">Papel</label><select id="acNovoPapel">' +
         '<option value="atendente">Atendente</option><option value="admin">Administrador</option></select></div>' +
-    '</div><div class="row-end"><span class="hint" id="acNovoAviso" style="flex:1;margin:0"></span>' +
+    '</div><label class="hint" style="display:flex;gap:8px;align-items:center;margin:10px 0 0;cursor:pointer">' +
+      '<input type="checkbox" id="acNovoConvite" style="width:auto" checked> Mandar convite: a pessoa recebe um link e cria a própria senha</label>' +
+    '<div class="row-end"><span class="hint" id="acNovoAviso" style="flex:1;margin:0"></span>' +
       '<button class="primary" id="acNovoCriar" type="button">Criar usuário</button></div>' +
     '<div class="aviso" id="acSenhaCaixa" hidden></div>' +
     '<div class="hint">Atendente usa o programa inteiro. Administrador também cria e desativa usuários. ' +
-      "A senha provisória aparece uma vez só; no primeiro acesso a pessoa é obrigada a trocar.</div></div>" +
+      "O convite vale 7 dias e serve uma vez só; convite novo cancela o anterior. Sem convite, aparece uma senha provisória " +
+      "uma vez só, e no primeiro acesso a pessoa é obrigada a trocar.</div></div>" +
     '<div class="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Bitrix</th>' +
       "<th>Situação</th><th></th></tr></thead><tbody id=\"acLista\"></tbody></table></div>" +
     '<div class="card" style="margin-top:16px"><h3>Registro</h3>' +
@@ -376,14 +439,51 @@ function acMostrarSenha(nome, senha){
   });
   $("acSenhaOk").addEventListener("click", function(){ c.hidden = true; c.innerHTML = ""; });
 }
+/* v61: o convite pronto para mandar (Outlook ou copiar). O link é a senha até ser usado:
+   vai só para a própria pessoa. */
+function acMostrarConvite(r){
+  var c = $("acSenhaCaixa"), cv = r.convite || {}, primeiro = String(r.nome || "").split(" ")[0] || "tudo bem";
+  var meu = acEu && acEu.nome ? acEu.nome : "Equipe de TI";
+  var assunto = "Seu acesso ao " + AC_SISTEMA;
+  var corpo = "Olá, " + primeiro + "!\n\n" +
+    "Você foi cadastrado(a) no " + AC_SISTEMA + ", o sistema da TI do Grupo Prospera.\n\n" +
+    "Para criar a sua senha e entrar, abra o link abaixo:\n" + cv.link + "\n\n" +
+    "O link vale até " + cv.expira_txt + " e só pode ser usado uma vez. Depois, você entra com este e-mail (" + r.email + ") e a senha que criar.\n\n" +
+    "Qualquer dúvida, fale com a TI.\n" + meu;
+  var mailto = "mailto:" + encodeURIComponent(r.email) + "?subject=" + encodeURIComponent(assunto) + "&body=" + encodeURIComponent(corpo);
+  var web = "https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(r.email) +
+    "&subject=" + encodeURIComponent(assunto) + "&body=" + encodeURIComponent(corpo);
+  c.hidden = false;
+  c.innerHTML = "Convite de <b>" + esc(r.nome || r.email) + "</b> (" + esc(r.email) + "), vale até <b>" + esc(cv.expira_txt) + "</b>:" +
+    '<input type="text" readonly id="acConviteLink" style="margin:8px 0;font-family:var(--mono);font-size:.85rem" value="' + esc(cv.link) + '">' +
+    '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+      '<a class="mini" id="acConviteOutlook" href="' + esc(mailto) + '">enviar pelo Outlook</a>' +
+      '<a class="mini" target="_blank" rel="noopener" href="' + esc(web) + '">Outlook na web</a>' +
+      '<button class="mini" type="button" id="acConviteCopiar">copiar link</button>' +
+      '<button class="mini" type="button" id="acConviteMsg">copiar mensagem</button>' +
+      '<button class="mini" type="button" id="acSenhaOk">já mandei</button></div>' +
+    '<div class="hint">O e-mail abre pronto no seu Outlook, só falta clicar em Enviar. Quem tiver o link cria a senha, ' +
+      "então mande só para a própria pessoa. Para Teams ou WhatsApp, use copiar mensagem.</div>";
+  var copiar = function(txt, ok){
+    if(navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(txt).then(function(){ toast(ok); }, function(){ fallbackCopy(txt); });
+    else fallbackCopy(txt);
+  };
+  $("acConviteCopiar").addEventListener("click", function(){ copiar(cv.link, "Link copiado."); });
+  $("acConviteMsg").addEventListener("click", function(){ copiar(corpo, "Mensagem copiada."); });
+  $("acConviteLink").addEventListener("focus", function(){ this.select(); });
+  $("acSenhaOk").addEventListener("click", function(){ c.hidden = true; c.innerHTML = ""; });
+  if(c.scrollIntoView) c.scrollIntoView({block: "center", behavior: "smooth"});
+}
 function acCriarUsuario(){
   var nome = $("acNovoNome").value.trim(), email = $("acNovoEmail").value.trim();
   if(!nome || !email){ $("acNovoAviso").textContent = "Preencha o nome e o e-mail."; return; }
   $("acNovoCriar").disabled = true; $("acNovoAviso").textContent = "Criando…";
-  acPedir({acao: "usuarios.criar", nome: nome, email: email, papel: $("acNovoPapel").value}).then(function(r){
+  var comConvite = $("acNovoConvite").checked;
+  acPedir({acao: "usuarios.criar", nome: nome, email: email, papel: $("acNovoPapel").value, convite: comConvite}).then(function(r){
     $("acNovoCriar").disabled = false; $("acNovoAviso").textContent = "";
     $("acNovoNome").value = ""; $("acNovoEmail").value = "";
-    acMostrarSenha(nome, r.senha_provisoria);
+    if(r.convite) acMostrarConvite(r); else acMostrarSenha(nome, r.senha_provisoria);
     acListarUsuarios();
   }, function(e){
     $("acNovoCriar").disabled = false; $("acNovoAviso").textContent = e.message;
@@ -394,7 +494,9 @@ function acListarUsuarios(){
     $("acLista").innerHTML = (r.usuarios || []).map(function(u){
       var eu = acEu && u.email === acEu.email;
       var sit = !u.ativo ? '<span class="tag neutral">desativado</span>'
-        : (u.trocar_senha ? '<span class="tag warn">senha provisória</span>' : '<span class="tag ok">ativo</span>');
+        : (u.trocar_senha ? (u.convite_ate ? '<span class="tag warn" title="O convite vale até ' + esc(u.convite_ate) + '">convite enviado</span>'
+                                           : '<span class="tag warn">senha provisória</span>')
+                          : '<span class="tag ok">ativo</span>' + (u.convite_ate ? ' <span class="tag neutral" title="Vale até ' + esc(u.convite_ate) + '">convite aberto</span>' : ""));
       return '<tr data-id="' + esc(u.id) + '" data-nome="' + esc(u.nome || u.email) + '">' +
         "<td>" + esc(u.nome || "—") + (eu ? ' <span class="tag neutral">você</span>' : "") + "</td>" +
         "<td>" + esc(u.email) + "</td>" +
@@ -404,6 +506,8 @@ function acListarUsuarios(){
         "<td>" + (u.bitrix ? esc(u.bitrix) : '<span style="color:var(--muted)">não ligou</span>') + "</td>" +
         "<td>" + sit + "</td>" +
         '<td style="text-align:right;white-space:nowrap">' +
+          (u.ativo ? '<button class="mini" type="button" data-convite title="Gera um link novo para a pessoa criar a senha (o anterior deixa de valer)">' +
+            (u.convite_ate || u.trocar_senha ? "reenviar convite" : "convite") + "</button> " : "") +
           '<button class="mini" type="button" data-senha>nova senha</button> ' +
           '<button class="mini' + (u.ativo ? " danger" : "") + '" type="button" data-ativo="' + (u.ativo ? "0" : "1") + '">' +
             (u.ativo ? "desativar" : "reativar") + "</button></td></tr>";
@@ -427,6 +531,13 @@ function acAcaoNaLista(e){
     }
     pedido = {acao: "usuarios.mudar", id: id, ativo: t.dataset.ativo === "1"};
   }
+  if(e.type === "click" && t.hasAttribute("data-convite")){
+    t.disabled = true;
+    acPedir({acao: "usuarios.convite", id: id}).then(function(r){
+      t.disabled = false; acMostrarConvite(r); acListarUsuarios();
+    }, function(err){ t.disabled = false; toast(err.message); });
+    return;
+  }
   if(e.type === "click" && t.hasAttribute("data-senha")){
     if(t.dataset.confirma !== "1"){
       t.dataset.confirma = "1"; t.textContent = "confirmar";
@@ -447,7 +558,17 @@ function acAcaoNaLista(e){
   var w = load(K.wh, "");
   if(/^https:\/\//.test(w)){ save(K.whAntigo, w); save(K.wh, ""); }
 })();
-if(acSessao && acSessao.acesso){
+(function(){
+  var m = /[?&]convite=([A-Za-z0-9]{20,64})/.exec(location.search);
+  if(!m) return;
+  acConvite = m[1];
+  /* tira o código do endereço: não fica no histórico nem aparece num print da tela */
+  var resto = location.search.replace(/[?&]convite=[^&]*/, "").replace(/^&/, "?");
+  try{ history.replaceState(null, "", location.pathname + resto + location.hash); }catch(e){ /* segue */ }
+})();
+if(acConvite){
+  acAbrirConvite();
+} else if(acSessao && acSessao.acesso){
   /* abre já, para a página servir sem rede; o servidor confirma em seguida */
   acTela("");
   acPintarConta();
