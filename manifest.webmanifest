@@ -1,7 +1,7 @@
 {
-  "name": "Chamados TI Prospera",
-  "short_name": "Chamados TI",
-  "description": "Captura, painel e documentação dos chamados de TI no Bitrix24.",
+  "name": "Nexo Prospera",
+  "short_name": "Nexo",
+  "description": "Nexo Prospera: chamados, ativos, rede e base de conhecimento da TI do Grupo Prospera.",
   "lang": "pt-BR",
   "id": "./",
   "start_url": "./",
