@@ -13,7 +13,8 @@
       apareceu. A marca "até onde já leu" continua por conversa.
    Nada é criado sem conferir e clicar, como sempre. */
 
-var CAP_JUNTAS_K = "ctip.iaJuntas", CAP_JUNTAS_MAX = 100000, CAP_JUNTAS_N = 12;
+/* v63: pacotes menores (6 conversas, ~60 mil caracteres): com 12 a IA às vezes deixava conversas de fora */
+var CAP_JUNTAS_K = "ctip.iaJuntas", CAP_JUNTAS_MAX = 60000, CAP_JUNTAS_N = 6;
 function capJuntas(){ return load(CAP_JUNTAS_K, true) !== false; }
 
 /* ---------- a IA lendo várias juntas ---------- */
@@ -68,16 +69,25 @@ function capJEnviar(pacote, opcoes, modo){
       }
       por[pacote.length > 1 ? capJDono(p, pacote) : nomes[0]].push(p);
     });
-    var total = 0, abertos = 0, comPedido = 0;
+    var total = 0, abertos = 0, comPedido = 0, semPedido = [];
+    /* v63: conversa que a IA deixou de fora da resposta não é marcada como lida: volta para uma leitura só dela */
+    var faltaram = (j.faltaram || []).filter(function(c){ return nomes.indexOf(c) !== -1 && !(por[c] && por[c].length); });
     pacote.forEach(function(x){
+      if(faltaram.indexOf(x.conv) !== -1) return;
       var novos = capJAplicar(x.conv, x.f, por[x.conv], modo);
-      total += novos.length; if(novos.length) comPedido++;
+      total += novos.length; if(novos.length) comPedido++; else semPedido.push(x.conv);
       abertos += novos.filter(function(c){ return c.ia.situacao !== "resolvido"; }).length;
     });
+    if(faltaram.length) setTimeout(function(){
+      /* a releitura não apaga os avisos de "nada novo" desta leva */
+      var limpa = capIaLimparPulo; capIaLimparPulo = function(){};
+      try{ capJOrig(faltaram, modo); } finally { capIaLimparPulo = limpa; }
+    }, 0);
     if(j.uso) capUsoPintar(j.uso);
     pintarImport();
     toast("IA: " + total + (total === 1 ? " pedido" : " pedidos") +
-      (pacote.length > 1 ? " em " + pacote.length + " conversas lidas juntas" + (comPedido < pacote.length ? " (" + (pacote.length - comPedido) + " sem pedido)" : "") : " em “" + nomes[0] + "”") +
+      (pacote.length > 1 ? " em " + (pacote.length - faltaram.length) + " conversas lidas juntas" + (semPedido.length ? " (sem pedido: " + semPedido.join(", ") + ")" : "") : " em “" + nomes[0] + "”") +
+      (faltaram.length ? ". A IA pulou " + faltaram.join(", ") + ": " + (faltaram.length === 1 ? "lendo de novo, sozinha" : "lendo de novo, uma por uma") : "") +
       (total ? ": " + abertos + " em aberto, " + (total - abertos) + " já resolvidos na conversa" : "") +
       (juntou ? ". " + juntou + (juntou === 1 ? " apareceu" : " apareceram") + " em mais de um grupo e " + (juntou === 1 ? "virou um item só" : "viraram um item cada") : "") +
       (j.gasto ? ". Gastou " + j.gasto.neurons + " da cota." : "."));
@@ -169,8 +179,8 @@ function capJReceberLote(lista){
     var novos = candidatosDe(texto, conv);
     if(novos.length) adicionarCandidatos(novos, conv);
     pedidos += novos.filter(function(x){ return !x.motivo; }).length;
-    var lido = capIaLido(conv);
-    if(novos.length || lido){ CAP_AUTO[conv] = 1; ler.push(conv); }
+    /* v63: toda conversa com mensagem vai para a IA (antes ia só a que as regras achavam pedido) */
+    CAP_AUTO[conv] = 1; ler.push(conv);
   });
   pintarLidos(); pintarImport();
   var aba = document.querySelector('nav.tabs button[data-tab="captura"]'); if(aba) aba.click();
