@@ -129,7 +129,7 @@ function anxCaixa(opts){
     if(C.ocupado) return;
     var a = opts.alvo();
     if(!a || String(a.id) !== String(C.alvoId)){ status("O " + (opts.oque || "item") + " aberto mudou. Escolha os arquivos de novo.", true); C.limpar(); return; }
-    if(typeof acPedir !== "function" || !SERVIDOR.url){ status("Anexar precisa do login do Chamados TI (servidor).", true); return; }
+    if(typeof acPedir !== "function" || !SERVIDOR.url){ status("Anexar precisa do login do Nexo Prospera (servidor).", true); return; }
     var fila = C.pend.filter(function(p){ return p.estado !== "ok"; });
     C.ocupado = true; pintar(); status("");
     var ok = 0, k = 0, prefixo = opts.prefixo(a);
@@ -310,7 +310,7 @@ function versaoConferir(){
     VERSAO.avisou = true;
     var d = document.createElement("div");
     d.id = "versaoNova"; d.setAttribute("role", "status");
-    d.innerHTML = "<span>Há uma versão nova do Chamados TI.</span>" +
+    d.innerHTML = "<span>Há uma versão nova do Nexo Prospera.</span>" +
       '<button class="primary" type="button" id="versaoAtualizar">Atualizar agora</button>' +
       '<button class="ghost" type="button" id="versaoDepois">Depois</button>';
     document.body.appendChild(d);
