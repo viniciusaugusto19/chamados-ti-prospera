@@ -7,7 +7,7 @@
    - o webhook do Bitrix de cada um fica guardado no servidor, e é o servidor
      que fala com o Bitrix, depois de conferir quem está pedindo;
    - quem administra cria os usuários aqui mesmo, na aba Usuários.
-   - v61: o sistema passa a se chamar Nexo Prospera. Na aba Usuários sai um
+   - v61: o sistema passa a se chamar Nexo Prospera (v64: Prospera PulseDesk). Na aba Usuários sai um
      convite: um link de uso único (vale 7 dias) que a TI manda pelo Outlook ou
      copia; quem abre cria a própria senha, sem ninguém da TI vê-la.
 
@@ -25,7 +25,7 @@ var acSessao = load(K.sessao, null);   /* {acesso, renova, expira, email} */
 var acEu = null;                       /* o que o servidor diz de quem entrou */
 var acRenovando = null;
 var acModo = "";
-var AC_SISTEMA = "Nexo Prospera";
+var AC_SISTEMA = "Prospera PulseDesk";
 var acConvite = "", acConviteDados = null;   /* código do link de convite e o que o servidor disse dele */
 
 function acBase(){ return String(SERVIDOR.url).replace(/\/+$/, ""); }
