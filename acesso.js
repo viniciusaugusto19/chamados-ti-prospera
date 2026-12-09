@@ -273,19 +273,50 @@ $("acBtnSair").addEventListener("click", acSair);
 $("acBtnTrocar").addEventListener("click", function(){ acTela("trocar"); });
 
 /* ---------------- depois de entrar ---------------- */
+/* v66: ninguém cola webhook. O servidor fala com o Bitrix pelo webhook do
+   sistema (o administrador cadastra uma vez) e acha cada pessoa no Bitrix pelo
+   e-mail do login. */
 function acMarcarBitrix(){
-  var tem = !!(acEu && acEu.tem_webhook);
+  var tem = !!(acEu && acEu.tem_webhook), admin = !!(acEu && acEu.papel === "admin");
   save(K.wh, tem ? AC_NO_SERVIDOR : "");
-  /* webhook que este navegador guardava antes de existir login: não vai sozinho
-     para o servidor, porque num computador dividido ele pode ser de outra
-     pessoa. Fica no campo, e quem decide é quem está na frente da tela. */
-  var antigo = tem ? "" : load(K.whAntigo, "");
-  $("wh").value = antigo;
-  if(antigo) $("diag").textContent = "Este navegador guardava um webhook de antes do login. Se ele é SEU, clique em " +
-    "Testar conexão para guardá-lo no servidor. Se é de outra pessoa, clique em Esquecer e cole o seu.";
+  try{ localStorage.removeItem(K.whAntigo); }catch(e){ /* segue */ }
+  $("wh").value = "";
   if(typeof marcarConn === "function") marcarConn(tem);
   $("statusCarga").textContent = tem ? "Bitrix ligado. Clique em Carregar do Bitrix."
-    : "Falta ligar o seu Bitrix: cole o seu webhook na aba Bitrix, uma vez.";
+    : (admin ? "Falta cadastrar o webhook do sistema na aba Bitrix (uma vez, vale para todos)."
+             : "O Bitrix ainda não foi ligado pelo administrador. Avise a TI.");
+  acPintarConexao();
+}
+function acPintarConexao(){
+  var aba = $("tab-conexao"); if(!aba || !acEu) return;
+  var admin = acEu.papel === "admin", tem = !!acEu.tem_webhook;
+  var cartao = $("wh").closest(".card"), nota = aba.querySelector(".note");
+  if(nota) nota.hidden = true;
+  var lead = aba.querySelector("p.lead");
+  if(lead) lead.textContent = "O PulseDesk fala com o Bitrix pelo servidor, com uma ligação só, do sistema. Ninguém precisa colar webhook: entrou, funciona.";
+  var st = $("acBxStatus");
+  if(!st){
+    st = document.createElement("div"); st.className = "card"; st.id = "acBxStatus";
+    cartao.parentNode.insertBefore(st, cartao);
+  }
+  var eu = acEu.bitrix_achado
+    ? "No Bitrix você é <b>" + esc(acEu.bitrix_nome) + "</b> (achado pelo e-mail " + esc(acEu.bitrix_email || acEu.email) + "): é você que aparece como responsável nos chamados que abrir e no \u201cMeus\u201d."
+    : "Não achamos você no Bitrix pelo e-mail <b>" + esc(acEu.bitrix_email || acEu.email) + "</b>. Tudo funciona, mas o \u201cMeus\u201d e o responsável dos chamados que você abrir ficam sem o seu nome. " +
+      (admin ? "Na aba Usuários dá para informar outro e-mail do Bitrix." : "Peça ao administrador para ligar o seu e-mail do Bitrix.");
+  st.innerHTML = "<h3>" + (tem ? "Ligado ao Bitrix" : "Bitrix ainda não ligado") + "</h3>" +
+    '<div class="hint" style="margin:0">' + (tem ? eu : (admin ? "Cadastre abaixo o webhook do sistema. É uma vez só e vale para todo mundo." : "O administrador ainda não cadastrou a ligação do sistema. Avise a TI.")) + "</div>";
+  /* o campo do webhook só aparece para o administrador, e agora é o do sistema */
+  cartao.hidden = !admin;
+  if(admin){
+    cartao.querySelector("h3").textContent = "Webhook do sistema (vale para todos)";
+    var dica = cartao.querySelector(".field .hint");
+    if(dica) dica.innerHTML = "No Bitrix: <b>Aplicativos \u2192 Webhooks \u2192 Webhook de entrada</b>, com permissão de <b>CRM</b>, " +
+      "<b>Usuários (user)</b>, <b>Tarefas (task)</b> e <b>Chat (im)</b>. De preferência, crie com um <b>usuário de serviço</b> do Bitrix (ex.: \u201cTI Prospera\u201d): " +
+      "o que o Bitrix preenche sozinho (\u201ccriado por\u201d, \u201cmodificado por\u201d) fica com o dono do webhook. A URL vai só para o servidor; não fica neste navegador." +
+      (acEu.sistema_dono ? "<br><b>Hoje:</b> webhook de " + esc(acEu.sistema_dono) + "." : "");
+    $("btnTestar").textContent = tem ? "Trocar o webhook do sistema" : "Guardar webhook do sistema";
+    $("btnEsquecer").textContent = "Desligar o sistema do Bitrix";
+  }
 }
 function acChegar(){
   return acPedir({acao: "eu"}).then(function(eu){
@@ -325,20 +356,26 @@ document.addEventListener("click", function(e){
   e.stopPropagation(); e.preventDefault();
   var d = $("diag");
   if(b.id === "btnEsquecer"){
+    /* desligar vale para todos: dois toques */
+    if(b.dataset.confirma !== "1"){
+      b.dataset.confirma = "1"; b.textContent = "Confirmar: desligar para todos";
+      setTimeout(function(){ b.dataset.confirma = ""; b.textContent = "Desligar o sistema do Bitrix"; }, 4000);
+      return;
+    }
+    b.dataset.confirma = "";
     acPedir({acao: "webhook.esquecer"}).then(function(){
-      try{ localStorage.removeItem(K.whAntigo); }catch(x){ /* segue */ }
-      if(acEu) acEu.tem_webhook = false;
+      if(acEu){ acEu.tem_webhook = false; acEu.sistema_dono = ""; }
       acMarcarBitrix();
-      d.textContent = "Webhook apagado do servidor.";
-    }, function(err){ d.textContent = "Não consegui apagar: " + err.message; });
+      d.textContent = "O sistema foi desligado do Bitrix. Ninguém lê nem grava no Bitrix até um novo webhook ser cadastrado.";
+    }, function(err){ d.textContent = "Não consegui desligar: " + err.message; });
     return;
   }
   var url = $("wh").value.trim().replace(/\/+$/, "");
   if(!url){
     d.textContent = acEu && acEu.tem_webhook
-      ? "Seu Bitrix já está ligado" + (acEu.bitrix_nome ? " como " + acEu.bitrix_nome : "") +
+      ? "O sistema já está ligado ao Bitrix" + (acEu.sistema_dono ? " (webhook de " + acEu.sistema_dono + ")" : "") +
         ". Para trocar, cole outro webhook aqui."
-      : "Cole a URL do seu webhook primeiro.";
+      : "Cole a URL do webhook do sistema primeiro.";
     return;
   }
   d.textContent = "Mandando para o servidor, que testa no Bitrix…";
@@ -346,21 +383,16 @@ document.addEventListener("click", function(e){
   acPedir({acao: "webhook.definir", url: url}).then(function(r){
     b.disabled = false;
     try{ localStorage.removeItem(K.whAntigo); }catch(x){ /* segue */ }
-    if(acEu){ acEu.tem_webhook = true; acEu.bitrix_nome = r.bitrix_nome; }
+    if(acEu){ acEu.tem_webhook = true; acEu.sistema_dono = r.sistema_dono; if(r.bitrix_nome){ acEu.bitrix_nome = r.bitrix_nome; acEu.bitrix_achado = true; } }
     acMarcarBitrix();
-    d.textContent = "Guardado no servidor. Bitrix ligado como " + r.bitrix_nome + ".\n" +
+    d.textContent = "Guardado no servidor como webhook do sistema (Bitrix de " + r.sistema_dono + "). Vale para todos a partir de agora.\n" +
       "A URL não ficou neste navegador, e o campo acima foi limpo de propósito.";
   }, function(err){
     b.disabled = false;
     d.textContent = "Não foi aceito: " + err.message;
   });
 }, true);
-(function(){
-  var dica = document.querySelector("#tab-conexao .field .hint");
-  if(dica) dica.innerHTML = "No Bitrix: <b>Aplicativos → Webhooks → Webhook de entrada</b>, com permissão de <b>CRM</b>, " +
-    "<b>Usuários (user)</b> e <b>Tarefas (task)</b>. Cole aqui uma vez: a URL vai para o servidor de acesso, fica " +
-    "ligada ao seu usuário e <b>não é guardada neste navegador</b>. Cada pessoa cola o próprio webhook.";
-})();
+/* v66: o texto da aba Bitrix é montado em acPintarConexao, depois de saber quem entrou */
 
 /* ---------------- aba Usuários (só administrador) ---------------- */
 function acPintarAbaUsuarios(){
@@ -393,7 +425,7 @@ function acPintarAbaUsuarios(){
     '<div class="hint">Atendente usa o programa inteiro. Administrador também cria e desativa usuários. ' +
       "O convite vale 7 dias e serve uma vez só; convite novo cancela o anterior. Sem convite, aparece uma senha provisória " +
       "uma vez só, e no primeiro acesso a pessoa é obrigada a trocar.</div></div>" +
-    '<div class="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Bitrix</th>' +
+    '<div class="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th title="Achado pelo e-mail do login">No Bitrix</th>' +
       "<th>Situação</th><th></th></tr></thead><tbody id=\"acLista\"></tbody></table></div>" +
     '<div class="card" style="margin-top:16px"><h3>Registro</h3>' +
       '<div class="hint" style="margin:0 0 10px">Cadastros, trocas de senha e tudo o que gravou no Bitrix por aqui. ' +
@@ -503,7 +535,8 @@ function acListarUsuarios(){
         '<td><select data-papel aria-label="Papel">' +
           '<option value="atendente"' + (u.papel === "atendente" ? " selected" : "") + ">Atendente</option>" +
           '<option value="admin"' + (u.papel === "admin" ? " selected" : "") + ">Administrador</option></select></td>" +
-        "<td>" + (u.bitrix ? esc(u.bitrix) : '<span style="color:var(--muted)">não ligou</span>') + "</td>" +
+        "<td>" + (u.bitrix ? esc(u.bitrix) : '<span style="color:var(--muted)">não achado pelo e-mail</span>') +
+          (u.ativo ? ' <button class="mini" type="button" data-bxemail title="Se o e-mail do Bitrix é outro, informe aqui">' + (u.bitrix ? "trocar" : "outro e-mail") + "</button>" : "") + "</td>" +
         "<td>" + sit + "</td>" +
         '<td style="text-align:right;white-space:nowrap">' +
           (u.ativo ? '<button class="mini" type="button" data-convite title="Gera um link novo para a pessoa criar a senha (o anterior deixa de valer)">' +
@@ -530,6 +563,22 @@ function acAcaoNaLista(e){
       return;
     }
     pedido = {acao: "usuarios.mudar", id: id, ativo: t.dataset.ativo === "1"};
+  }
+  /* v66: e-mail do Bitrix diferente do e-mail do login */
+  if(e.type === "click" && t.hasAttribute("data-bxemail")){
+    var td = t.parentNode;
+    td.innerHTML = '<input type="text" inputmode="email" placeholder="e-mail no Bitrix" style="width:180px;padding:4px 8px;font-size:.8rem"> ' +
+      '<button class="mini" type="button" data-bxok>procurar</button>';
+    var inp = td.querySelector("input"); inp.focus();
+    var ir = function(){
+      td.querySelector("[data-bxok]").disabled = true;
+      acPedir({acao: "usuarios.bitrix", id: id, email: inp.value.trim()}).then(function(r){
+        toast("Ligado: no Bitrix é " + r.bitrix_nome + "."); acListarUsuarios();
+      }, function(err){ toast(err.message); acListarUsuarios(); });
+    };
+    td.querySelector("[data-bxok]").addEventListener("click", ir);
+    inp.addEventListener("keydown", function(ev){ if(ev.key === "Enter") ir(); });
+    return;
   }
   if(e.type === "click" && t.hasAttribute("data-convite")){
     t.disabled = true;
