@@ -139,6 +139,9 @@ td,th{padding:8px 12px}
   :root[data-menu="curto"]{--lateral:64px}
   :root[data-menu="curto"] .brand{justify-content:center;padding:0 0 14px}
   :root[data-menu="curto"] .brand-sep,:root[data-menu="curto"] .brand-app{display:none}
+  /* v65: menu recolhido mostra só o símbolo do PulseDesk */
+  :root[data-menu="curto"] .brand svg.logo{display:none}
+  :root[data-menu="curto"] .pd-simbolo{width:38px;height:38px}
   :root[data-menu="curto"] svg.logo{height:auto;width:40px}
   :root[data-menu="curto"] .bar-in{padding:16px 8px 12px}
   :root[data-menu="curto"] nav.tabs button,:root[data-menu="curto"] .bar-in > .ghost{font-size:0;justify-content:center;padding:10px 0;position:relative}
