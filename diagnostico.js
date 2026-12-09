@@ -37,7 +37,7 @@ function dgPintar(){
   $("dgCopiar").hidden = dgRodando || !dgLinhas.length;
 }
 function dgTexto(){
-  var L = ["Diagnóstico Nexo Prospera — " + dataHora(new Date().toISOString())];
+  var L = ["Diagnóstico Prospera PulseDesk — " + dataHora(new Date().toISOString())];
   dgLinhas.forEach(function(l){
     L.push("[" + DG_ROTULO[l.nivel] + "] " + l.titulo + (l.detalhe ? " — " + l.detalhe : ""));
   });
