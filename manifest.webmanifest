@@ -1,7 +1,7 @@
 {
-  "name": "Nexo Prospera",
-  "short_name": "Nexo",
-  "description": "Nexo Prospera: chamados, ativos, rede e base de conhecimento da TI do Grupo Prospera.",
+  "name": "Prospera PulseDesk",
+  "short_name": "PulseDesk",
+  "description": "Prospera PulseDesk: chamados, ativos, rede e base de conhecimento da TI do Grupo Prospera.",
   "lang": "pt-BR",
   "id": "./",
   "start_url": "./",
