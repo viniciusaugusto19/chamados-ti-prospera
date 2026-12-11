@@ -28,10 +28,20 @@
       <button role="tab" aria-selected="false" data-tab="documentar">Documentar</button>
       <button role="tab" aria-selected="false" data-tab="conexao"><span class="dot off" id="connDot"></span>Bitrix</button>
     </nav>
+    <!-- v68: atalho para o Pulse (Meu Dia). Só aparece para quem já abriu o assistente uma vez (o servidor é que libera quem pode usar). -->
+    <button class="ghost" id="btnPulse" type="button" title="Pulse, o seu assistente particular" hidden>Meu Dia</button>
     <button class="ghost" id="btnInstalar" type="button" title="Instalar como aplicativo neste computador" hidden>Instalar</button>
     <button class="ghost" id="btnTema" type="button">Tema</button>
   </div>
 </header>
+
+<script>
+(function(){
+  var b = document.getElementById("btnPulse");
+  try{ if(localStorage.getItem("pulse.ativo")) b.hidden = false; }catch(e){}
+  b.addEventListener("click", function(){ window.open("assistente.html", "pulse", "width=420,height=680"); });
+})();
+</script>
 
 <main>
 
