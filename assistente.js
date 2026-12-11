@@ -478,11 +478,20 @@ function b64(blob){
     var r = new FileReader(); r.onload = function(){ ok(String(r.result).split(",")[1] || ""); }; r.onerror = falha; r.readAsDataURL(blob);
   });
 }
-/* ---------------- voz das respostas (grátis: vozes do navegador e do Windows) ----------------
-   O 🔊 abre um painel: escolher a voz (com "ouvir" para testar), a velocidade e se lê sempre.
-   A escolha fica salva neste computador. Sem escolha, vai a mais humana que houver. */
+/* ---------------- voz das respostas ----------------
+   Duas fontes, as duas grátis:
+   - vozes neurais da Microsoft (Azure Speech, plano F0: 500 mil caracteres por mês), geradas pelo servidor;
+   - vozes do navegador e do Windows (sem limite), usadas também quando a neural falha ou a cota acaba.
+   O 🔊 abre o painel: escolher a voz (com ▶ para ouvir), velocidade, tom e se lê sempre. Fica salvo neste computador. */
 var vozBR = null, vozesTodas = [];
-var VOZ = {nome: "pulse.voz", vel: "pulse.velocidade"};
+var VOZ = {nome: "pulse.voz", vel: "pulse.velocidade", tom: "pulse.tom", avisoCota: "pulse.vozAviso"};
+var vozAz = {ligada: false, vozes: [], usado: 0, limite: 500000, carregado: false};
+var audioAtual = null, vozAzFalhou = "";
+var VOZES_AZ_PADRAO = [["pt-BR-FranciscaNeural", "Francisca", "f"], ["pt-BR-ThalitaMultilingualNeural", "Thalita", "f"], ["pt-BR-BrendaNeural", "Brenda", "f"],
+  ["pt-BR-GiovannaNeural", "Giovanna", "f"], ["pt-BR-LeticiaNeural", "Letícia", "f"], ["pt-BR-ElzaNeural", "Elza", "f"], ["pt-BR-ManuelaNeural", "Manuela", "f"],
+  ["pt-BR-YaraNeural", "Yara", "f"], ["pt-BR-AntonioNeural", "Antonio", "m"], ["pt-BR-DonatoNeural", "Donato", "m"], ["pt-BR-FabioNeural", "Fábio", "m"],
+  ["pt-BR-HumbertoNeural", "Humberto", "m"], ["pt-BR-JulioNeural", "Júlio", "m"], ["pt-BR-NicolauNeural", "Nicolau", "m"], ["pt-BR-ValerioNeural", "Valério", "m"]]
+  .map(function(v){ return {id: v[0], nome: v[1], genero: v[2]}; });
 function notaVoz(v){ return /Natural|Online|Neural/i.test(v.name) ? (/Francisca|Thalita/i.test(v.name) ? 0 : 1) : /Google/i.test(v.name) ? 2 : 3; }
 function vozesPt(){
   var br = vozesTodas.filter(function(v){ return /^pt[-_]BR/i.test(v.lang); });
@@ -491,6 +500,12 @@ function vozesPt(){
 }
 function nomeCurto(v){
   return String(v.name).replace(/^Microsoft\s+/i, "").replace(/\s*-\s*Portuguese.*$/i, "").replace(/\s*\(Brazil\)/i, "").replace(/\s*Online \(Natural\)/i, "").trim();
+}
+function vozAzEscolhida(){
+  if(!vozAz.ligada) return null;
+  var salva = String(carregar(VOZ.nome, "") || "");
+  if(salva.indexOf("azure:") === 0){ var id = salva.slice(6); return (vozAz.vozes.length ? vozAz.vozes : VOZES_AZ_PADRAO).filter(function(v){ return v.id === id; })[0] || null; }
+  return salva ? null : VOZES_AZ_PADRAO[0];          /* sem escolha: a neural é a padrão */
 }
 function acharVoz(){
   vozesTodas = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
@@ -501,38 +516,93 @@ function acharVoz(){
 }
 if(window.speechSynthesis){ acharVoz(); speechSynthesis.onvoiceschanged = acharVoz; }
 function velocidade(){ var n = Number(carregar(VOZ.vel, 1)); return n >= 0.7 && n <= 1.6 ? n : 1; }
-function dizer(t, voz){
+function tom(){ var n = Number(carregar(VOZ.tom, 0)); return n >= -20 && n <= 20 ? n : 0; }
+var falaN = 0;   /* cada fala nova (ou calar) invalida a anterior que ainda está sendo gerada */
+function calar(){
+  falaN++;
+  if(window.speechSynthesis) speechSynthesis.cancel();
+  if(audioAtual){ try{ audioAtual.pause(); }catch(e){} audioAtual = null; }
+}
+function textoFala(t){ return String(t || "").replace(/\*\*/g, "").replace(/https?:\/\/\S+/g, "o link").replace(/^\s*[-•]\s*/gm, "").slice(0, 900); }
+function dizerNavegador(t, voz){
   if(!window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  var limpo = String(t || "").replace(/\*\*/g, "").replace(/https?:\/\/\S+/g, "o link").replace(/^\s*[-•]\s*/gm, "").slice(0, 900);
-  var u = new SpeechSynthesisUtterance(limpo); u.lang = "pt-BR";
+  var u = new SpeechSynthesisUtterance(textoFala(t)); u.lang = "pt-BR";
   var v = voz || vozBR; if(v){ u.voice = v; u.lang = v.lang; }
-  u.rate = velocidade();
+  u.rate = velocidade(); u.pitch = Math.max(0.5, Math.min(1.5, 1 + tom() / 40));
   speechSynthesis.speak(u);
 }
+/* voz: objeto do navegador, {id} de voz neural, ou nada (a escolhida) */
+function dizer(t, voz){
+  calar();
+  var n = falaN;
+  var az = voz ? (voz.id ? voz : null) : vozAzEscolhida();
+  if(!az){ dizerNavegador(t, voz); return; }
+  pedir({acao: "falar", texto: textoFala(t), voz: az.id, velocidade: velocidade(), tom: tom()}).then(function(r){
+    vozAz.usado = r.usado || vozAz.usado; vozAz.limite = r.limite || vozAz.limite; vozAzFalhou = "";
+    if($("painelVoz") && !$("painelVoz").hidden) desenharPainelVoz();
+    avisoCota();
+    if(n !== falaN) return;                        /* calou ou veio outra fala enquanto gerava */
+    audioAtual = new Audio("data:" + (r.formato || "audio/mpeg") + ";base64," + r.audio);
+    audioAtual.play().catch(function(){ if(n === falaN) dizerNavegador(t); });
+  }, function(e){
+    vozAzFalhou = e && e.message || "falhou";
+    if($("painelVoz") && !$("painelVoz").hidden) desenharPainelVoz();
+    if(n === falaN) dizerNavegador(t);             /* a voz grátis do navegador cobre */
+  });
+}
+function avisoCota(){
+  if(!vozAz.limite || vozAz.usado < vozAz.limite * 0.9) return;
+  var mes = hojeLocal().slice(0, 7);
+  if(carregar(VOZ.avisoCota, "") === mes) return;
+  guardar(VOZ.avisoCota, mes);
+  falaSistema("A voz neural já usou 90% da cota grátis do mês. Quando acabar, o Pulse fala com a voz do navegador até o mês virar.");
+}
+function milhar(n){ n = Number(n) || 0; return n >= 1000 ? Math.round(n / 1000) + " mil" : String(n); }
 function mostrarFalar(){
-  var on = carregar(PD.falar, false);
+  var on = carregar(PD.falar, false), az = vozAzEscolhida();
   $("falar").classList.toggle("on", on); $("falar").textContent = on ? "🔊" : "🔈";
-  $("falar").title = "Voz: " + (vozBR ? nomeCurto(vozBR) : "nenhuma") + (on ? " · lendo sempre" : " · lê quando você fala") + " (clique para mudar)";
+  $("falar").title = "Voz: " + (az ? az.nome + " (neural)" : vozBR ? nomeCurto(vozBR) : "nenhuma") + (on ? " · lendo sempre" : " · lê quando você fala") + " (clique para mudar)";
+}
+function linhaVoz(sel, chave, nome, tipo, corTipo, ouvir){
+  return '<div style="display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:8px;' + (sel ? "background:var(--accent-soft);" : "") + '">' +
+    '<label style="flex:1;display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12.5px"><input type="radio" name="vozEsc" data-chave="' + esc(chave) + '"' + (sel ? " checked" : "") + '>' +
+    esc(nome) + ' <span style="font-size:10.5px;color:' + corTipo + '">' + tipo + '</span></label>' +
+    '<button class="bt" type="button" data-ouvir="' + esc(ouvir) + '" title="Ouvir esta voz" style="padding:3px 8px">▶</button></div>';
 }
 function desenharPainelVoz(){
-  var p = $("painelVoz"), br = vozesPt(), on = carregar(PD.falar, false);
-  var tem = br.some(function(v){ return notaVoz(v) < 2; });
-  p.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><b style="font-size:13px">Voz do Pulse</b>' +
-    '<button class="x" type="button" data-fechar title="Fechar" style="background:none;border:0;color:var(--muted);font-size:15px;cursor:pointer">✕</button></div>' +
-    (br.length ? br.map(function(v, i){
-      var sel = vozBR && v.name === vozBR.name;
-      var tipo = notaVoz(v) < 2 ? "natural" : notaVoz(v) === 2 ? "Google" : "Windows";
-      return '<div style="display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:8px;' + (sel ? "background:var(--accent-soft);" : "") + '">' +
-        '<label style="flex:1;display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12.5px"><input type="radio" name="vozEsc" data-i="' + i + '"' + (sel ? " checked" : "") + '>' +
-        esc(nomeCurto(v)) + ' <span style="font-size:10.5px;color:' + (tipo === "natural" ? "var(--good)" : "var(--muted)") + '">' + tipo + '</span></label>' +
-        '<button class="bt" type="button" data-ouvir="' + i + '" title="Ouvir esta voz" style="padding:3px 8px">▶</button></div>';
-    }).join("") : '<div class="vazio">Nenhuma voz em português neste computador.</div>') +
-    '<div style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12px;color:var(--muted)">Velocidade' +
-    '<input type="range" id="vozVel" min="0.8" max="1.4" step="0.05" value="' + velocidade() + '" style="flex:1"><span id="vozVelN">' + velocidade().toFixed(2).replace(".", ",") + 'x</span></div>' +
+  var p = $("painelVoz"), br = vozesPt(), on = carregar(PD.falar, false), az = vozAzEscolhida();
+  var h = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><b style="font-size:13px">Voz do Pulse</b>' +
+    '<button type="button" data-fechar title="Fechar" style="background:none;border:0;color:var(--muted);font-size:15px;cursor:pointer">✕</button></div>';
+  var controles = '<div style="display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px 8px;margin:2px 0 6px;font-size:12px;color:var(--muted)">' +
+    'Velocidade<input type="range" id="vozVel" min="0.8" max="1.4" step="0.05" value="' + velocidade() + '"><span id="vozVelN">' + velocidade().toFixed(2).replace(".", ",") + 'x</span>' +
+    'Tom<input type="range" id="vozTom" min="-20" max="20" step="1" value="' + tom() + '"><span id="vozTomN">' + (tom() > 0 ? "+" : "") + tom() + '</span></div>' +
     '<label style="display:flex;align-items:center;gap:7px;margin-top:8px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="vozSempre"' + (on ? " checked" : "") + '> Ler todas as respostas em voz alta</label>' +
-    '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + (on ? "" : "Desligado: só lê quando você pergunta falando.") + '</div>' +
-    (tem ? "" : '<div style="font-size:11.5px;color:var(--warn);margin-top:8px">As vozes mais humanas (Francisca, Thalita, Antonio) aparecem quando o Pulse é aberto no Microsoft Edge.</div>');
+    '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + (on ? "" : "Desligado: só lê quando você pergunta falando.") + '</div><div style="height:1px;background:var(--line);margin:4px 0 8px"></div>';
+  h += controles;
+  if(vozAz.ligada){
+    var pct = vozAz.limite ? Math.min(100, Math.round(vozAz.usado * 100 / vozAz.limite)) : 0;
+    h += '<div style="font-size:11px;color:var(--muted);margin:2px 0 4px">VOZES NEURAIS · Microsoft</div>' +
+      (vozAz.vozes.length ? vozAz.vozes : VOZES_AZ_PADRAO).map(function(v){
+        return linhaVoz(az && az.id === v.id, "azure:" + v.id, v.nome, v.genero === "m" ? "masculina" : "feminina", "var(--good)", "azure:" + v.id);
+      }).join("") +
+      '<div style="font-size:11px;color:' + (pct >= 90 ? "var(--warn)" : "var(--muted)") + ';margin:5px 6px 2px">Uso do mês: ' + milhar(vozAz.usado) + " de " + milhar(vozAz.limite) + " caracteres (" + pct + "%)" +
+      '<div style="height:4px;border-radius:3px;background:var(--line);margin-top:3px"><div style="height:4px;border-radius:3px;width:' + pct + '%;background:' + (pct >= 90 ? "var(--warn)" : "var(--accent)") + '"></div></div></div>' +
+      (vozAzFalhou ? '<div style="font-size:11px;color:var(--warn);margin:3px 6px">Última fala neural falhou (' + esc(vozAzFalhou) + '); usei a voz do navegador.</div>' : "") +
+      '<div style="font-size:11px;color:var(--muted);margin:8px 0 4px">VOZES DESTE NAVEGADOR · sem limite</div>';
+  }
+  h += br.length ? br.map(function(v, i){
+      var tipo = notaVoz(v) < 2 ? "natural" : notaVoz(v) === 2 ? "Google" : "Windows";
+      return linhaVoz(!az && vozBR && v.name === vozBR.name, "nav:" + v.name, nomeCurto(v), tipo, tipo === "natural" ? "var(--good)" : "var(--muted)", "nav:" + i);
+    }).join("") : '<div class="vazio">Nenhuma voz em português neste navegador.</div>';
+  if(!vozAz.ligada && !br.some(function(v){ return notaVoz(v) < 2; })) h += '<div style="font-size:11.5px;color:var(--warn);margin-top:8px">As vozes mais humanas aparecem quando o Pulse é aberto no Microsoft Edge.</div>';
+  p.innerHTML = h;
+}
+function carregarVozAz(){
+  if(!vozAz.ligada) return;
+  pedir({acao: "voz.uso"}).then(function(r){
+    vozAz.ligada = !!r.ligada; vozAz.usado = r.usado || 0; vozAz.limite = r.limite || vozAz.limite; vozAz.vozes = r.vozes || []; vozAz.carregado = true;
+    mostrarFalar(); if($("painelVoz") && !$("painelVoz").hidden) desenharPainelVoz();
+  }, function(){});
 }
 function painelVoz(abrir){
   var p = $("painelVoz");
@@ -542,26 +612,40 @@ function painelVoz(abrir){
     p.style.cssText = "position:fixed;top:52px;right:10px;z-index:50;width:min(300px,calc(100vw - 20px));max-height:calc(100vh - 70px);overflow:auto;" +
       "background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 11px;box-shadow:0 10px 30px rgba(0,0,0,.45)";
     document.body.appendChild(p);
+    var achar = function(chave){
+      if(chave.indexOf("azure:") === 0){ var id = chave.slice(6); return (vozAz.vozes.length ? vozAz.vozes : VOZES_AZ_PADRAO).filter(function(v){ return v.id === id; })[0] || null; }
+      var nm = chave.slice(4); return vozesPt().filter(function(v){ return v.name === nm; })[0] || null;
+    };
     p.addEventListener("click", function(ev){
       if(ev.target.closest("[data-fechar]")){ painelVoz(false); return; }
       var o = ev.target.closest("[data-ouvir]");
-      if(o){ var v = vozesPt()[Number(o.dataset.ouvir)]; if(v) dizer("Olá, eu sou o Pulse. É assim que vou te responder.", v); }
+      if(o){
+        var k = o.dataset.ouvir, v = k.indexOf("nav:") === 0 ? vozesPt()[Number(k.slice(4))] : achar(k);
+        if(v) dizer("Olá, eu sou o Pulse. É assim que vou te responder.", v);
+      }
     });
     p.addEventListener("change", function(ev){
       var t = ev.target;
       if(t.name === "vozEsc"){
-        var v = vozesPt()[Number(t.dataset.i)];
-        if(v){ vozBR = v; guardar(VOZ.nome, v.name); mostrarFalar(); desenharPainelVoz(); dizer("Combinado, vou usar esta voz.", v); }
+        var ch = t.dataset.chave, v = achar(ch);
+        if(v){
+          if(ch.indexOf("azure:") === 0) guardar(VOZ.nome, ch); else { vozBR = v; guardar(VOZ.nome, v.name); }
+          mostrarFalar(); desenharPainelVoz(); dizer("Combinado, vou usar esta voz.");
+        }
       }
-      if(t.id === "vozSempre"){ guardar(PD.falar, t.checked); if(!t.checked && window.speechSynthesis) speechSynthesis.cancel(); mostrarFalar(); desenharPainelVoz(); }
+      if(t.id === "vozSempre"){ guardar(PD.falar, t.checked); if(!t.checked) calar(); mostrarFalar(); desenharPainelVoz(); }
       if(t.id === "vozVel"){ guardar(VOZ.vel, Number(t.value)); dizer("Assim está bom?"); }
+      if(t.id === "vozTom"){ guardar(VOZ.tom, Number(t.value)); dizer("Assim está bom?"); }
     });
-    p.addEventListener("input", function(ev){ if(ev.target.id === "vozVel") $("vozVelN").textContent = Number(ev.target.value).toFixed(2).replace(".", ",") + "x"; });
+    p.addEventListener("input", function(ev){
+      if(ev.target.id === "vozVel") $("vozVelN").textContent = Number(ev.target.value).toFixed(2).replace(".", ",") + "x";
+      if(ev.target.id === "vozTom") $("vozTomN").textContent = (Number(ev.target.value) > 0 ? "+" : "") + ev.target.value;
+    });
     document.addEventListener("click", function(ev){ if(!p.hidden && !p.contains(ev.target) && ev.target !== $("falar")) painelVoz(false); });
     document.addEventListener("keydown", function(ev){ if(ev.key === "Escape" && !p.hidden){ ev.stopPropagation(); painelVoz(false); } }, true);
   }
   p.hidden = !abrir;
-  if(abrir){ if(window.speechSynthesis && !vozesTodas.length) acharVoz(); desenharPainelVoz(); }
+  if(abrir){ if(window.speechSynthesis && !vozesTodas.length) acharVoz(); desenharPainelVoz(); carregarVozAz(); }
 }
 $("falar").addEventListener("click", function(){ painelVoz($("painelVoz") ? $("painelVoz").hidden : true); });
 
@@ -749,6 +833,7 @@ function iniciar(){
   if(iniciado) return; iniciado = true;
   pedir({acao: "eu"}).then(function(eu){
     guardar("pulse.ativo", 1);   /* mostra o botão "Meu Dia" no PulseDesk */
+    vozAz.ligada = !!eu.voz_azure; mostrarFalar(); carregarVozAz();
     $("nome").textContent = eu.assistente || NOME_ASSIST;
     $("sub").textContent = "de " + String(eu.nome || "").split(" ")[0];
     var c = carregar(PD.conversa, null);
