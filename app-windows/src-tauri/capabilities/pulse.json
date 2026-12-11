@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pulse-pagina",
+  "description": "O que a página do assistente (no site do PulseDesk) pode pedir ao app: eventos dos atalhos, mostrar/esconder/arrastar a janela, notificação do Windows e abrir link no navegador.",
+  "windows": ["main"],
+  "remote": { "urls": ["https://chamados.spectralsolutions.com.br/*"] },
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
+    "notification:default",
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }] }
+  ]
+}
