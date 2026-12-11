@@ -478,27 +478,92 @@ function b64(blob){
     var r = new FileReader(); r.onload = function(){ ok(String(r.result).split(",")[1] || ""); }; r.onerror = falha; r.readAsDataURL(blob);
   });
 }
-/* fala as respostas com a voz pt-BR do Windows (Francisca/Antonio), sem custo */
-var vozBR = null;
+/* ---------------- voz das respostas (grátis: vozes do navegador e do Windows) ----------------
+   O 🔊 abre um painel: escolher a voz (com "ouvir" para testar), a velocidade e se lê sempre.
+   A escolha fica salva neste computador. Sem escolha, vai a mais humana que houver. */
+var vozBR = null, vozesTodas = [];
+var VOZ = {nome: "pulse.voz", vel: "pulse.velocidade"};
+function notaVoz(v){ return /Natural|Online|Neural/i.test(v.name) ? (/Francisca|Thalita/i.test(v.name) ? 0 : 1) : /Google/i.test(v.name) ? 2 : 3; }
+function vozesPt(){
+  var br = vozesTodas.filter(function(v){ return /^pt[-_]BR/i.test(v.lang); });
+  if(!br.length) br = vozesTodas.filter(function(v){ return /^pt/i.test(v.lang); });
+  return br.slice().sort(function(a, b){ return notaVoz(a) - notaVoz(b) || a.name.localeCompare(b.name); });
+}
+function nomeCurto(v){
+  return String(v.name).replace(/^Microsoft\s+/i, "").replace(/\s*-\s*Portuguese.*$/i, "").replace(/\s*\(Brazil\)/i, "").replace(/\s*Online \(Natural\)/i, "").trim();
+}
 function acharVoz(){
-  var vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-  var br = vs.filter(function(v){ return /pt[-_]BR/i.test(v.lang); });
-  /* a mais humana primeiro: neurais do Edge (Francisca, Thalita, Antonio), depois a do Google, por fim as antigas do Windows (Maria, Daniel) */
-  var nota = function(v){ return /Natural|Online|Neural/i.test(v.name) ? (/Francisca|Thalita/i.test(v.name) ? 0 : 1) : /Google/i.test(v.name) ? 2 : 3; };
-  br.sort(function(a, b){ return nota(a) - nota(b); });
-  vozBR = br[0] || null;
+  vozesTodas = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+  var br = vozesPt(), salva = carregar(VOZ.nome, "");
+  vozBR = br.filter(function(v){ return v.name === salva; })[0] || br[0] || null;
   if($("falar")) mostrarFalar();
+  if($("painelVoz") && !$("painelVoz").hidden) desenharPainelVoz();
 }
 if(window.speechSynthesis){ acharVoz(); speechSynthesis.onvoiceschanged = acharVoz; }
-function dizer(t){
+function velocidade(){ var n = Number(carregar(VOZ.vel, 1)); return n >= 0.7 && n <= 1.6 ? n : 1; }
+function dizer(t, voz){
   if(!window.speechSynthesis) return;
   speechSynthesis.cancel();
   var limpo = String(t || "").replace(/\*\*/g, "").replace(/https?:\/\/\S+/g, "o link").replace(/^\s*[-•]\s*/gm, "").slice(0, 900);
-  var u = new SpeechSynthesisUtterance(limpo); u.lang = "pt-BR"; if(vozBR) u.voice = vozBR; u.rate = /Natural|Online|Neural/i.test(vozBR && vozBR.name || "") ? 1.1 : 1;
+  var u = new SpeechSynthesisUtterance(limpo); u.lang = "pt-BR";
+  var v = voz || vozBR; if(v){ u.voice = v; u.lang = v.lang; }
+  u.rate = velocidade();
   speechSynthesis.speak(u);
 }
-function mostrarFalar(){ var on = carregar(PD.falar, false); $("falar").classList.toggle("on", on); $("falar").textContent = on ? "🔊" : "🔈"; $("falar").title = (on ? "Lendo as respostas em voz alta (clique para só quando eu falar)" : "Lê em voz alta só quando você fala (clique para sempre)") + (vozBR ? " · voz: " + vozBR.name : ""); }
-$("falar").addEventListener("click", function(){ guardar(PD.falar, !carregar(PD.falar, false)); mostrarFalar(); if(!carregar(PD.falar, false) && window.speechSynthesis) speechSynthesis.cancel(); });
+function mostrarFalar(){
+  var on = carregar(PD.falar, false);
+  $("falar").classList.toggle("on", on); $("falar").textContent = on ? "🔊" : "🔈";
+  $("falar").title = "Voz: " + (vozBR ? nomeCurto(vozBR) : "nenhuma") + (on ? " · lendo sempre" : " · lê quando você fala") + " (clique para mudar)";
+}
+function desenharPainelVoz(){
+  var p = $("painelVoz"), br = vozesPt(), on = carregar(PD.falar, false);
+  var tem = br.some(function(v){ return notaVoz(v) < 2; });
+  p.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><b style="font-size:13px">Voz do Pulse</b>' +
+    '<button class="x" type="button" data-fechar title="Fechar" style="background:none;border:0;color:var(--muted);font-size:15px;cursor:pointer">✕</button></div>' +
+    (br.length ? br.map(function(v, i){
+      var sel = vozBR && v.name === vozBR.name;
+      var tipo = notaVoz(v) < 2 ? "natural" : notaVoz(v) === 2 ? "Google" : "Windows";
+      return '<div style="display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:8px;' + (sel ? "background:var(--accent-soft);" : "") + '">' +
+        '<label style="flex:1;display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12.5px"><input type="radio" name="vozEsc" data-i="' + i + '"' + (sel ? " checked" : "") + '>' +
+        esc(nomeCurto(v)) + ' <span style="font-size:10.5px;color:' + (tipo === "natural" ? "var(--good)" : "var(--muted)") + '">' + tipo + '</span></label>' +
+        '<button class="bt" type="button" data-ouvir="' + i + '" title="Ouvir esta voz" style="padding:3px 8px">▶</button></div>';
+    }).join("") : '<div class="vazio">Nenhuma voz em português neste computador.</div>') +
+    '<div style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12px;color:var(--muted)">Velocidade' +
+    '<input type="range" id="vozVel" min="0.8" max="1.4" step="0.05" value="' + velocidade() + '" style="flex:1"><span id="vozVelN">' + velocidade().toFixed(2).replace(".", ",") + 'x</span></div>' +
+    '<label style="display:flex;align-items:center;gap:7px;margin-top:8px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="vozSempre"' + (on ? " checked" : "") + '> Ler todas as respostas em voz alta</label>' +
+    '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + (on ? "" : "Desligado: só lê quando você pergunta falando.") + '</div>' +
+    (tem ? "" : '<div style="font-size:11.5px;color:var(--warn);margin-top:8px">As vozes mais humanas (Francisca, Thalita, Antonio) aparecem quando o Pulse é aberto no Microsoft Edge.</div>');
+}
+function painelVoz(abrir){
+  var p = $("painelVoz");
+  if(!p){
+    p = document.createElement("div"); p.id = "painelVoz"; p.hidden = true;
+    p.setAttribute("role", "dialog"); p.setAttribute("aria-label", "Voz do Pulse");
+    p.style.cssText = "position:fixed;top:52px;right:10px;z-index:50;width:min(300px,calc(100vw - 20px));max-height:calc(100vh - 70px);overflow:auto;" +
+      "background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 11px;box-shadow:0 10px 30px rgba(0,0,0,.45)";
+    document.body.appendChild(p);
+    p.addEventListener("click", function(ev){
+      if(ev.target.closest("[data-fechar]")){ painelVoz(false); return; }
+      var o = ev.target.closest("[data-ouvir]");
+      if(o){ var v = vozesPt()[Number(o.dataset.ouvir)]; if(v) dizer("Olá, eu sou o Pulse. É assim que vou te responder.", v); }
+    });
+    p.addEventListener("change", function(ev){
+      var t = ev.target;
+      if(t.name === "vozEsc"){
+        var v = vozesPt()[Number(t.dataset.i)];
+        if(v){ vozBR = v; guardar(VOZ.nome, v.name); mostrarFalar(); desenharPainelVoz(); dizer("Combinado, vou usar esta voz.", v); }
+      }
+      if(t.id === "vozSempre"){ guardar(PD.falar, t.checked); if(!t.checked && window.speechSynthesis) speechSynthesis.cancel(); mostrarFalar(); desenharPainelVoz(); }
+      if(t.id === "vozVel"){ guardar(VOZ.vel, Number(t.value)); dizer("Assim está bom?"); }
+    });
+    p.addEventListener("input", function(ev){ if(ev.target.id === "vozVel") $("vozVelN").textContent = Number(ev.target.value).toFixed(2).replace(".", ",") + "x"; });
+    document.addEventListener("click", function(ev){ if(!p.hidden && !p.contains(ev.target) && ev.target !== $("falar")) painelVoz(false); });
+    document.addEventListener("keydown", function(ev){ if(ev.key === "Escape" && !p.hidden){ ev.stopPropagation(); painelVoz(false); } }, true);
+  }
+  p.hidden = !abrir;
+  if(abrir){ if(window.speechSynthesis && !vozesTodas.length) acharVoz(); desenharPainelVoz(); }
+}
+$("falar").addEventListener("click", function(){ painelVoz($("painelVoz") ? $("painelVoz").hidden : true); });
 
 /* ---------------- abas ---------------- */
 function irAba(a){
