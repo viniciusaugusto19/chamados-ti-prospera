@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse · Prospera PulseDesk</title>
+<meta name="theme-color" content="#0C1B33">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<!-- v68: o "Meu Dia" — assistente particular ligado ao PulseDesk.
+     Abre no navegador ou dentro do app do Windows (janela flutuante). -->
+<style>
+:root{
+  --bg:#0A1426; --surface:#0F1D35; --surface-2:#142644; --line:#1F3456;
+  --fg:#E6EEF8; --muted:#8EA2BF; --accent:#00D2FF; --accent-2:#1D57AD; --accent-soft:rgba(0,210,255,.12);
+  --good:#4FBF86; --warn:#E3A13A; --crit:#E0574F;
+  --font:Inter,"Segoe UI",-apple-system,Roboto,Arial,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font:13.5px/1.45 var(--font);display:flex;flex-direction:column;overflow:hidden;
+  background-image:radial-gradient(420px 260px at 85% -10%, rgba(0,210,255,.10), transparent 60%),radial-gradient(380px 260px at -10% 0%, rgba(29,87,173,.25), transparent 60%)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+
+/* topo: também é a alça para arrastar a janela no app */
+#topo{display:flex;align-items:center;gap:8px;padding:9px 10px 7px 12px;border-bottom:1px solid var(--line);user-select:none}
+#topo .marca{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+#topo img{width:24px;height:24px}
+#topo b{font-size:15px;letter-spacing:.01em}
+#topo .sub{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{background:transparent;border:1px solid transparent;border-radius:8px;padding:4px 7px;color:var(--muted);font-size:13px;line-height:1}
+.ib:hover{background:var(--surface-2);color:var(--fg)}
+.ib.on{color:var(--accent)}
+#ms{font-size:11px;padding:4px 8px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted)}
+#ms.ok{color:var(--good);border-color:rgba(79,191,134,.4)}
+
+nav{display:flex;gap:2px;padding:6px 8px 0}
+nav button{flex:1;background:transparent;border:0;border-bottom:2px solid transparent;padding:6px 2px 7px;color:var(--muted);font-weight:600;font-size:12.5px}
+nav button.on{color:var(--fg);border-bottom-color:var(--accent)}
+nav .n{display:inline-block;min-width:16px;padding:0 4px;margin-left:4px;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-size:10.5px}
+
+main{flex:1;min-height:0;position:relative}
+section{position:absolute;inset:0;overflow:auto;padding:10px 12px 14px}
+section.conv{display:flex;flex-direction:column;padding:0}
+
+/* conversa */
+#falas{flex:1;overflow:auto;padding:12px 12px 6px;display:flex;flex-direction:column;gap:8px}
+.f{max-width:88%;padding:8px 11px;border-radius:12px;white-space:normal;word-wrap:break-word}
+.f.eu{align-self:flex-end;background:var(--accent-2);border-bottom-right-radius:4px}
+.f.ele{align-self:flex-start;background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:4px}
+.f.ele ul{margin:4px 0;padding-left:18px}
+.f.sis{align-self:center;color:var(--muted);font-size:11.5px;background:transparent;padding:2px}
+.f.erro{align-self:center;color:var(--crit);font-size:12px;background:rgba(224,87,79,.1);border-radius:8px}
+.f .acao{display:block;margin-top:4px;color:var(--muted);font-size:11px}
+.pensando{display:inline-flex;gap:4px}
+.pensando i{width:6px;height:6px;border-radius:50%;background:var(--accent);opacity:.3;animation:p 1s infinite}
+.pensando i:nth-child(2){animation-delay:.15s}.pensando i:nth-child(3){animation-delay:.3s}
+@keyframes p{50%{opacity:1}}
+#sugestoes{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 6px}
+#sugestoes button{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--muted)}
+#sugestoes button:hover{color:var(--fg);border-color:var(--accent)}
+#entrada{display:flex;gap:6px;align-items:flex-end;padding:8px 10px 10px;border-top:1px solid var(--line);background:var(--surface)}
+#texto{flex:1;resize:none;max-height:110px;min-height:36px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);outline:none}
+#texto:focus{border-color:var(--accent)}
+.redondo{width:36px;height:36px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;flex:none}
+#mic{background:var(--surface-2);color:var(--fg)}
+#mic.gravando{background:var(--crit);animation:pulso 1.2s infinite}
+@keyframes pulso{50%{box-shadow:0 0 0 6px rgba(224,87,79,.25)}}
+#enviar{background:var(--accent);color:#04121f;font-weight:700}
+#enviar:disabled{opacity:.4}
+
+/* cartão de confirmação de envio */
+.conf{align-self:stretch;border:1px solid var(--warn);background:rgba(227,161,58,.08);border-radius:12px;padding:10px 11px}
+.conf h4{margin:0 0 6px;font-size:12.5px;color:var(--warn)}
+.conf .lin{font-size:12px;color:var(--muted);margin-bottom:3px}
+.conf .lin b{color:var(--fg);font-weight:600}
+.conf textarea{width:100%;min-height:90px;margin:6px 0;padding:7px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);resize:vertical}
+.conf .bts{display:flex;gap:6px;justify-content:flex-end}
+
+/* listas */
+.bloco{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 11px;margin-bottom:10px}
+.bloco h3{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.bloco h3 .esp{flex:1}
+#brief{white-space:normal}
+#brief ul{margin:3px 0 6px;padding-left:18px}
+.vazio{color:var(--muted);font-size:12px;padding:4px 0}
+.it{display:flex;align-items:flex-start;gap:8px;padding:6px 2px;border-top:1px solid var(--line)}
+.it:first-of-type{border-top:0}
+.it input[type=checkbox]{margin-top:3px;accent-color:var(--accent);width:15px;height:15px;flex:none}
+.it .tx{flex:1;min-width:0}
+.it .tt{display:block}
+.it .meta{display:block;color:var(--muted);font-size:11.5px}
+.it.feito .tt{text-decoration:line-through;color:var(--muted)}
+.it .x{opacity:0;border:0;background:transparent;color:var(--muted);padding:0 4px}
+.it:hover .x{opacity:1}
+.tag{display:inline-block;padding:0 6px;border-radius:6px;font-size:11px;margin-left:4px}
+.tag.atr{background:rgba(224,87,79,.15);color:var(--crit)}
+.tag.hoje{background:rgba(227,161,58,.15);color:var(--warn)}
+.tag.alta{background:rgba(224,87,79,.15);color:var(--crit)}
+.form{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.form input,.form select{flex:1;min-width:0;padding:7px 9px;border-radius:9px;border:1px solid var(--line);background:var(--bg);outline:none}
+.form input:focus,.form select:focus{border-color:var(--accent)}
+.form input[type=datetime-local],.form input[type=time]{flex:0 0 auto;width:auto}
+.bt{padding:6px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface-2);font-size:12.5px}
+.bt.pri{background:var(--accent);color:#04121f;border-color:var(--accent);font-weight:700}
+.bt:disabled{opacity:.5}
+a{color:var(--accent)}
+details summary{cursor:pointer;color:var(--muted);font-size:12px;padding:4px 0}
+
+/* avisos */
+#avisos{position:fixed;left:10px;right:10px;bottom:62px;display:flex;flex-direction:column;gap:6px;z-index:50;pointer-events:none}
+.av{pointer-events:auto;background:var(--surface-2);border:1px solid var(--accent);border-radius:12px;padding:9px 11px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.av b{display:block;font-size:11px;color:var(--accent);text-transform:uppercase;letter-spacing:.05em}
+.av .bts{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
+
+/* entrar */
+#entrar{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
+#entrar form{width:100%;max-width:320px}
+#entrar label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+#entrar input{width:100%;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--surface);outline:none}
+#entrar .msg{min-height:1.3em;color:var(--crit);font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<header id="topo" data-tauri-drag-region>
+  <div class="marca" data-tauri-drag-region>
+    <img src="icone.svg" alt="" data-tauri-drag-region>
+    <div style="min-width:0" data-tauri-drag-region><b id="nome">Pulse</b> <span class="sub" id="sub" data-tauri-drag-region></span></div>
+  </div>
+  <button id="ms" type="button" title="Conta Microsoft (Outlook e Teams)">Microsoft</button>
+  <button class="ib" id="falar" type="button" title="Ler as respostas em voz alta">🔈</button>
+  <button class="ib" id="abrirPD" type="button" title="Abrir o PulseDesk">↗</button>
+  <button class="ib" id="ocultar" type="button" title="Esconder (Ctrl+Espaço traz de volta)" hidden>—</button>
+</header>
+<nav>
+  <button type="button" data-aba="conv" class="on">Conversa</button>
+  <button type="button" data-aba="hoje">Hoje</button>
+  <button type="button" data-aba="tarefas">Tarefas<span class="n" id="nTarefas" hidden></span></button>
+  <button type="button" data-aba="rotina">Rotina<span class="n" id="nRotina" hidden></span></button>
+</nav>
+<main>
+  <section class="conv" id="aba-conv">
+    <div id="falas"></div>
+    <div id="sugestoes"></div>
+    <div id="entrada">
+      <button class="redondo" id="mic" type="button" title="Falar (clique para começar e para terminar; no app, segure Ctrl+Shift+Espaço)">🎙</button>
+      <textarea id="texto" rows="1" placeholder="Peça algo… (Enter envia)"></textarea>
+      <button class="redondo" id="enviar" type="button" title="Enviar">➤</button>
+    </div>
+  </section>
+  <section id="aba-hoje" hidden>
+    <div class="bloco"><h3>Briefing <span class="esp"></span><span id="briefEm" style="text-transform:none;letter-spacing:0"></span>
+      <button class="ib" id="briefAtualizar" type="button" title="Refazer com o que chegou agora">↻ atualizar</button></h3>
+      <div id="brief" class="vazio">Carregando…</div></div>
+    <div class="bloco"><h3>Agenda de hoje</h3><div id="agenda"></div></div>
+    <div class="bloco"><h3>Lembretes</h3><div id="lembretes"></div></div>
+  </section>
+  <section id="aba-tarefas" hidden>
+    <form class="form" id="fTarefa">
+      <input id="tTitulo" placeholder="Nova tarefa…" autocomplete="off" maxlength="200">
+      <input id="tPrazo" type="datetime-local" title="Prazo (opcional)">
+      <button class="bt pri" type="submit">+</button>
+    </form>
+    <div class="bloco"><h3>Abertas</h3><div id="tarefas"></div></div>
+    <div class="bloco"><h3>Bitrix <span class="esp"></span><button class="ib" id="bxCarregar" type="button">carregar</button></h3><div id="bitrix" class="vazio">Chamados e tarefas do Bitrix com você como responsável.</div></div>
+    <details><summary>Feitas recentemente</summary><div id="feitas"></div></details>
+  </section>
+  <section id="aba-rotina" hidden>
+    <form class="form" id="fRotina">
+      <input id="rTitulo" placeholder="Item da rotina…" autocomplete="off" maxlength="150">
+      <select id="rFreq"><option value="dias_uteis">dias úteis</option><option value="diaria">todo dia</option><option value="semanal">semanal</option><option value="mensal">mensal</option></select>
+      <input id="rDia" type="number" min="1" max="31" placeholder="dia" title="Semanal: 1=segunda … 7=domingo. Mensal: dia do mês." style="flex:0 0 58px" hidden>
+      <input id="rHora" type="time" title="Hora do aviso (opcional)">
+      <button class="bt pri" type="submit">+</button>
+    </form>
+    <div class="bloco"><h3>Hoje</h3><div id="rotina"></div></div>
+  </section>
+</main>
+<div id="avisos"></div>
+
+<div id="entrar" hidden>
+  <form id="fEntrar" autocomplete="on">
+    <div style="display:flex;align-items:center;gap:10px"><img src="icone.svg" alt="" width="34" height="34"><div><b style="font-size:16px">Pulse</b><div style="color:var(--muted);font-size:12px">Assistente do Prospera PulseDesk</div></div></div>
+    <label for="eEmail">E-mail</label><input id="eEmail" type="text" inputmode="email" autocomplete="username" spellcheck="false">
+    <label for="eSenha">Senha do PulseDesk</label><input id="eSenha" type="password" autocomplete="current-password">
+    <div class="msg" id="eMsg"></div>
+    <button class="bt pri" type="submit" style="width:100%;margin-top:6px">Entrar</button>
+  </form>
+</div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.30.0/lib/msal-browser.min.js" integrity="sha384-RGxxfG5yRS8DLU7ZJ8OoLhbV/BsJFHyPuMVHrTLbpj3t5Z15LnviJmaznKY/a7LZ" crossorigin="anonymous"></script>
+<script src="assistente.js"></script>
+</body>
+</html>
