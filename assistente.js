@@ -12,7 +12,7 @@
    nada sai sem o clique. Isso é garantido aqui, não depende da IA obedecer. */
 
 /* ---- registro do app no Entra (Azure). Os dois valores não são segredo. ---- */
-var MS_APP = {cliente: "", tenant: ""};
+var MS_APP = {cliente: "15799904-4c1c-4764-a3fc-833a3359ade8", tenant: "b210cad8-b2d3-41e8-a200-2a9f728c7a93"};
 var MS_ESCOPOS = ["User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.Read", "Chat.ReadWrite", "ChatMessage.Send"];
 
 var PD = {
