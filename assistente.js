@@ -482,17 +482,22 @@ function b64(blob){
 var vozBR = null;
 function acharVoz(){
   var vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-  vozBR = vs.filter(function(v){ return /pt-BR/i.test(v.lang) && /Online|Natural/i.test(v.name); })[0] || vs.filter(function(v){ return /pt-BR/i.test(v.lang); })[0] || null;
+  var br = vs.filter(function(v){ return /pt[-_]BR/i.test(v.lang); });
+  /* a mais humana primeiro: neurais do Edge (Francisca, Thalita, Antonio), depois a do Google, por fim as antigas do Windows (Maria, Daniel) */
+  var nota = function(v){ return /Natural|Online|Neural/i.test(v.name) ? (/Francisca|Thalita/i.test(v.name) ? 0 : 1) : /Google/i.test(v.name) ? 2 : 3; };
+  br.sort(function(a, b){ return nota(a) - nota(b); });
+  vozBR = br[0] || null;
+  if($("falar")) mostrarFalar();
 }
 if(window.speechSynthesis){ acharVoz(); speechSynthesis.onvoiceschanged = acharVoz; }
 function dizer(t){
   if(!window.speechSynthesis) return;
   speechSynthesis.cancel();
   var limpo = String(t || "").replace(/\*\*/g, "").replace(/https?:\/\/\S+/g, "o link").replace(/^\s*[-•]\s*/gm, "").slice(0, 900);
-  var u = new SpeechSynthesisUtterance(limpo); u.lang = "pt-BR"; if(vozBR) u.voice = vozBR; u.rate = 1.05;
+  var u = new SpeechSynthesisUtterance(limpo); u.lang = "pt-BR"; if(vozBR) u.voice = vozBR; u.rate = /Natural|Online|Neural/i.test(vozBR && vozBR.name || "") ? 1.1 : 1;
   speechSynthesis.speak(u);
 }
-function mostrarFalar(){ var on = carregar(PD.falar, false); $("falar").classList.toggle("on", on); $("falar").textContent = on ? "🔊" : "🔈"; $("falar").title = on ? "Lendo as respostas em voz alta (clique para só quando eu falar)" : "Lê em voz alta só quando você fala (clique para sempre)"; }
+function mostrarFalar(){ var on = carregar(PD.falar, false); $("falar").classList.toggle("on", on); $("falar").textContent = on ? "🔊" : "🔈"; $("falar").title = (on ? "Lendo as respostas em voz alta (clique para só quando eu falar)" : "Lê em voz alta só quando você fala (clique para sempre)") + (vozBR ? " · voz: " + vozBR.name : ""); }
 $("falar").addEventListener("click", function(){ guardar(PD.falar, !carregar(PD.falar, false)); mostrarFalar(); if(!carregar(PD.falar, false) && window.speechSynthesis) speechSynthesis.cancel(); });
 
 /* ---------------- abas ---------------- */
