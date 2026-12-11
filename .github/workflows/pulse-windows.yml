@@ -1,0 +1,55 @@
+# v68: gera o instalador do Pulse (app do Windows do assistente) e publica
+# na página de Releases deste repositório. Roda sozinho quando algo em
+# app-windows/ muda, ou pelo botão "Run workflow" na aba Actions.
+name: Pulse - app do Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app-windows/**"
+      - ".github/workflows/pulse-windows.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app-windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app-windows/src-tauri
+      - name: Ferramentas
+        run: npm install
+      - name: Ícones (a partir do símbolo do PulseDesk)
+        run: npx tauri icon ../icone.svg -o src-tauri/icons
+      - name: Compilar
+        run: npx tauri build
+      - name: Guardar o instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-instalador
+          path: app-windows/src-tauri/target/release/bundle/nsis/*.exe
+      - name: Publicar em Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          ARQ=$(ls src-tauri/target/release/bundle/nsis/*.exe | head -1)
+          cp "$ARQ" "Pulse-setup.exe"
+          if gh release view "pulse-v$V" >/dev/null 2>&1; then
+            gh release upload "pulse-v$V" "Pulse-setup.exe" --clobber
+          else
+            gh release create "pulse-v$V" "Pulse-setup.exe" --title "Pulse $V" --notes "Assistente particular do Prospera PulseDesk (app do Windows). Instale, e o ícone fica na bandeja: Ctrl+Espaço mostra/esconde, segurar Ctrl+Shift+Espaço fala."
+          fi
