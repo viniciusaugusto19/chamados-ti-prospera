@@ -282,8 +282,13 @@ var anxParque = null;
    quando abriu, e a novidade "não aparece". A cada 10 minutos, e ao voltar
    para a aba, a página pergunta ao site (só o cabeçalho, sem baixar) se algum
    dos seus arquivos mudou; se mudou, mostra um aviso com "Atualizar agora".
-   Não recarrega sozinha: pode haver texto sendo digitado. */
-var VERSAO = {marcas: null, avisou: false, ultima: 0};
+   Não recarrega sozinha: pode haver texto sendo digitado.
+   v67: o GitHub Pages responde de vários servidores, e cada um carimba o mesmo
+   arquivo com uma hora de gravação um pouco diferente (etag e last-modified
+   mudam sem o arquivo mudar). Por isso o cabeçalho diferente só levanta a
+   suspeita: o arquivo é baixado e o conteúdo (SHA-256) comparado com o de
+   quando a página abriu. Só conteúdo diferente mostra o aviso. */
+var VERSAO = {base: null, vistos: {}, avisou: false, ultima: 0};
 function versaoArquivos(){
   var l = [];
   Array.prototype.forEach.call(document.querySelectorAll("script[src], link[rel=stylesheet][href]"), function(e){
@@ -292,21 +297,51 @@ function versaoArquivos(){
   });
   return l;
 }
-function versaoLer(){
-  var arqs = versaoArquivos();
-  return Promise.all(arqs.map(function(a){
-    return fetch(a, {method: "HEAD", cache: "no-store"}).then(function(r){
-      return r.ok ? a + "|" + (r.headers.get("etag") || "") + "|" + (r.headers.get("last-modified") || "") + "|" + (r.headers.get("content-length") || "") : "";
-    }, function(){ return ""; });
-  })).then(function(l){ var m = {}; l.forEach(function(x){ if(x){ var p = x.split("|"); m[p[0]] = x; } }); return m; });
+function versaoCabecalho(a){
+  return fetch(a, {method: "HEAD", cache: "no-store"}).then(function(r){
+    return r.ok ? (r.headers.get("etag") || "") + "|" + (r.headers.get("last-modified") || "") + "|" + (r.headers.get("content-length") || "") : "";
+  }, function(){ return ""; });
+}
+function versaoHash(a){
+  return fetch(a, {cache: "no-store"}).then(function(r){
+    if(!r.ok) return "";
+    return r.arrayBuffer().then(function(b){
+      if(!(window.crypto && crypto.subtle)) return String(b.byteLength);
+      return crypto.subtle.digest("SHA-256", b).then(function(d){
+        return Array.prototype.map.call(new Uint8Array(d), function(x){ return ("0" + x.toString(16)).slice(-2); }).join("");
+      });
+    });
+  }, function(){ return ""; });
 }
 function versaoConferir(){
-  if(VERSAO.avisou || Date.now() - VERSAO.ultima < 60000) return;
-  VERSAO.ultima = Date.now();
-  versaoLer().then(function(m){
-    if(!VERSAO.marcas){ VERSAO.marcas = m; return; }
-    var mudou = Object.keys(m).some(function(k){ return VERSAO.marcas[k] && VERSAO.marcas[k] !== m[k]; });
-    if(!mudou) return;
+  if(VERSAO.avisou || VERSAO.ocupado || Date.now() - VERSAO.ultima < 60000) return;
+  VERSAO.ultima = Date.now(); VERSAO.ocupado = true;
+  var arqs = versaoArquivos();
+  var feito = function(){ VERSAO.ocupado = false; };
+  /* primeira vez: guarda o conteúdo de cada arquivo como a página abriu */
+  if(!VERSAO.base){
+    Promise.all(arqs.map(function(a){
+      return Promise.all([versaoHash(a), versaoCabecalho(a)]).then(function(x){ return {a: a, h: x[0], c: x[1]}; });
+    })).then(function(l){
+      VERSAO.base = {};
+      l.forEach(function(x){ if(x.h){ VERSAO.base[x.a] = x.h; VERSAO.vistos[x.a] = x.c ? [x.c] : []; } });
+    }).then(feito, feito);
+    return;
+  }
+  Promise.all(arqs.map(function(a){
+    if(!VERSAO.base[a]) return Promise.resolve(false);
+    return versaoCabecalho(a).then(function(c){
+      if(!c || VERSAO.vistos[a].indexOf(c) !== -1) return false;
+      /* cabeçalho que ainda não tinha visto: confere o conteúdo */
+      return versaoHash(a).then(function(h){
+        if(!h) return false;
+        if(h === VERSAO.base[a]){ if(VERSAO.vistos[a].length < 20) VERSAO.vistos[a].push(c); return false; }
+        return true;
+      });
+    });
+  })).then(function(l){
+    feito();
+    if(!l.some(Boolean) || VERSAO.avisou) return;
     VERSAO.avisou = true;
     var d = document.createElement("div");
     d.id = "versaoNova"; d.setAttribute("role", "status");
@@ -316,7 +351,7 @@ function versaoConferir(){
     document.body.appendChild(d);
     $("versaoAtualizar").addEventListener("click", function(){ location.reload(); });
     $("versaoDepois").addEventListener("click", function(){ d.remove(); });
-  });
+  }, feito);
 }
 (function(){
   var s = document.createElement("style");
@@ -327,7 +362,7 @@ function versaoConferir(){
   /* a primeira leitura espera os arquivos carregados por último entrarem na página */
   setTimeout(function(){ VERSAO.ultima = 0; versaoConferir(); }, 15000);
   setInterval(function(){ if(!document.hidden) versaoConferir(); }, 600000);
-  document.addEventListener("visibilitychange", function(){ if(!document.hidden && VERSAO.marcas) versaoConferir(); });
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden && VERSAO.base) versaoConferir(); });
 })();
 
 /* ---------- v54: consumo da IA do dia em todas as abas ----------
