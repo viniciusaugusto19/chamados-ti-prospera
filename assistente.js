@@ -108,16 +108,24 @@ function token(){
   }
   return renovando;
 }
-function pedir(corpo){
+function pedir(corpo, jaTentou){
   return token().then(function(t){
     return fetch(base() + "/functions/v1/assistente", {method: "POST",
       headers: {"apikey": SERVIDOR.chave, "Authorization": "Bearer " + t, "Content-Type": "application/json"}, body: JSON.stringify(corpo)});
   }).then(function(r){
     return r.json().then(function(j){ return {st: r.status, j: j || {}}; }, function(){ return {st: r.status, j: {}}; });
   }).then(function(res){
-    if(res.st === 401){ pedirLogin("Sua sessão venceu. Entre de novo."); throw new Error("entre de novo"); }
+    if(res.st === 401){ pedirLogin("Sua sessão venceu. Entre de novo."); var l = new Error("entre de novo"); l.login = true; throw l; }
     if(res.st >= 400){ var e = new Error(res.j.erro || ("o servidor respondeu " + res.st)); e.status = res.st; throw e; }
     return res.j;
+  }, function(e){
+    /* Aqui só cai o que nem chegou ao servidor: Wi-Fi oscilando, VPN, a função reiniciando.
+       O navegador chama isso de "Failed to fetch", que não diz nada a quem está lendo.
+       Tenta mais uma vez antes de desistir: repetir é seguro porque o servidor tranca
+       ação repetida (md_execucoes), então nada é feito duas vezes. */
+    if(e && (e.status || e.login || e.rede)) throw e;
+    if(jaTentou){ var n = new Error("Sem conexão com o servidor. Verifique a rede e peça de novo."); n.rede = true; throw n; }
+    return new Promise(function(ok){ setTimeout(ok, 1500); }).then(function(){ return pedir(corpo, true); });
   });
 }
 function pedirLogin(msg){
