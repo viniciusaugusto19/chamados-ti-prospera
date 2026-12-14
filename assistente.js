@@ -741,6 +741,21 @@ $("bxCarregar").addEventListener("click", function(){
 });
 
 /* ---------------- hoje: briefing e agenda ---------------- */
+/* A fila da Captura rápida do PulseDesk fica no armazenamento deste navegador
+   (chave "ctip.fila"), e o Pulse é a mesma origem, então dá para contar daqui sem
+   pedir nada ao servidor. Vai só o NÚMERO para o briefing: nenhum texto de pedido
+   entra no prompt. No app do Windows a conta não aparece, porque o WebView dele tem
+   armazenamento próprio e o PulseDesk não roda lá dentro. */
+function filaCaptura(){
+  try{
+    var bruto = localStorage.getItem("ctip.fila");
+    if(!bruto) return null;
+    var l = JSON.parse(bruto);
+    if(!Array.isArray(l) || !l.length) return null;
+    var naoFeitos = l.filter(function(x){ return x && !x.criado && !x.feito && !x.descartado; });
+    return {na_fila: naoFeitos.length || l.length};
+  }catch(e){ return null; }
+}
 var briefCarregado = false;
 function fontesMicrosoft(){
   if(!msConta) return Promise.resolve(null);
@@ -766,7 +781,12 @@ function carregarHoje(refazer){
   pega.then(function(r){
     if(r.texto) return r;
     $("brief").textContent = "Lendo agenda, e-mails e Teams e escrevendo o briefing…";
-    return fontesMicrosoft().then(function(f){ return pedir({acao: "briefing", atualizar: true, microsoft: !!f, fontes: f || {}}); });
+    return fontesMicrosoft().then(function(f){
+      var fontes = f || {};
+      var cap = filaCaptura();
+      if(cap) fontes.captura = cap;   /* só a contagem, não o texto dos pedidos */
+      return pedir({acao: "briefing", atualizar: true, microsoft: !!f, fontes: fontes});
+    });
   }).then(function(r){
     $("brief").className = ""; $("brief").innerHTML = formatar(r.texto || "");
     $("briefEm").textContent = r.em ? "às " + r.em.slice(11) : "";
