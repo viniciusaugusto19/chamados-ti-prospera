@@ -861,11 +861,12 @@ function verAvisos(){
    ninguém leva o mesmo aviso duas vezes. */
 var AV = {cfg: "pulse.avisos", silencio: "pulse.silencio"};
 var AV_PADRAO = {
-  reuniao: true, teams: true, chamados: true, email: false,
+  reuniao: true, teams: true, chamados: true, email: false, zap: true,
   voz_reuniao: true, voz_prazo: true, voz_teams: true, voz_lembrete: true, voz_rotina: true,
-  voz_chamado: true, voz_email: false,
+  voz_chamado: true, voz_email: false, voz_zap: true,
   minutos: 10,        /* quanto antes avisar da reunião */
   teamsMin: 30,       /* mensagem parada por este tempo vira aviso */
+  zapMin: 25,         /* notificação de WhatsApp que não sumiu da central */
   emailHoras: 4,
   de: 8, ate: 18, uteis: true
 };
@@ -877,10 +878,13 @@ function cfgAvisos(){
 function salvarCfg(c){ guardar(AV.cfg, c); }
 var VIG = {agenda: null, agendaEm: 0, teamsEm: 0, emailEm: 0, chamadosEm: 0};
 /* fonte (o que se liga no painel) → tipo do aviso que ela gera (o que decide a voz) */
-var AV_TIPO = {reuniao: "reuniao", teams: "teams", chamados: "chamado", email: "email"};
+var AV_TIPO = {reuniao: "reuniao", teams: "teams", chamados: "chamado", email: "email", zap: "zap"};
 
 /* "2026-12-15 14:30" (hora de São Paulo) → minutos desde então; negativo é futuro */
 function minutosDesde(s){
+  /* o app do Windows manda milissegundos direto do relógio do sistema: assim o
+     lado Rust não precisa fazer conta de calendário, que é onde erraria */
+  if(typeof s === "number") return isFinite(s) && s > 0 ? Math.round((Date.now() - s) / 60000) : null;
   /* Date.parse aceita quase qualquer coisa: "qualquerTcoisa:00-03:00" vira o ano
      2000 em vez de dar erro. Confere o formato primeiro, para campo estranho da
      Microsoft virar null e não uma data absurda. */
@@ -948,6 +952,50 @@ function olharEmail(c){
         texto: (m.de || "") + " · " + String(m.assunto || "(sem assunto)").slice(0, 120)});
     });
   }, function(){});
+}
+/* ---- notificações do Windows (só no app, não no navegador) ----
+   O app lê o que o Windows JÁ mostrou na tela e manda a lista para cá. O Pulse
+   não fala com o WhatsApp em momento nenhum: ele olha a notificação, como você
+   olharia. Por isso não há risco nenhum para a conta.
+
+   E o truque que faz isso virar lembrete em vez de eco: quando você lê a
+   mensagem no WhatsApp, o Windows TIRA a notificação da central. Então uma
+   notificação que continua lá depois de um tempo é mensagem que você ainda não
+   viu — é essa que vale cutucar, e não a que acabou de chegar. */
+var ZAP_APPS = /whatsapp/i;
+/* O pior desfecho possível aqui é o silêncio: o Windows responde "pode ler",
+   entrega lista vazia para sempre, e a pessoa fica esperando um aviso que nunca
+   vem. Então o app conta o que está acontecendo, e isso vira um recado visível
+   uma única vez — não um erro repetido a cada minuto. */
+function estadoNotificacoes(e){
+  var vistos = carregar("pulse.zapEstado", {}) || {};
+  if(vistos[e]) return;
+  vistos[e] = Date.now(); guardar("pulse.zapEstado", vistos);
+  if(e === "ok") return;
+  var c = cfgAvisos();
+  if(e === "negado"){
+    falaSistema("Não consigo ler as notificações: a permissão foi negada. Para ligar: Configurações do Windows › Privacidade e segurança › Notificações, e permita o Pulse.");
+  } else if(e === "sempre-vazio"){
+    falaSistema("O Windows aceitou o pedido, mas não está me entregando as notificações de outros apps — isso acontece com programa instalado fora da Loja. O aviso de WhatsApp não vai funcionar nesta máquina; o resto do Pulse segue normal.");
+    c.zap = false; salvarCfg(c);        /* desliga, para não prometer o que não cumpre */
+  } else if(e === "indisponivel"){
+    falaSistema("Este Windows não oferece a leitura de notificações de outros apps. O aviso de WhatsApp fica indisponível; o resto do Pulse segue normal.");
+    c.zap = false; salvarCfg(c);
+  }
+}
+function olharNotificacoes(lista){
+  var c = cfgAvisos();
+  if(!c.zap || !Array.isArray(lista)) return;
+  lista.forEach(function(n){
+    if(!n || !ZAP_APPS.test(String(n.app || ""))) return;
+    var min = minutosDesde(n.criada_em);
+    if(min === null || min < c.zapMin || min > 1440) return;
+    var texto = String(n.texto || "").trim();
+    if(!texto) return;
+    avisar({tipo: "zap", chave: "zp:" + (n.id || (n.app + n.criada_em)),
+      titulo: "WhatsApp esperando há " + horasMin(min),
+      texto: (n.titulo ? n.titulo + ": " : "") + texto.slice(0, 140)});
+  });
 }
 function horasMin(min){
   if(min < 60) return min + " min";
@@ -1017,6 +1065,7 @@ function desenharAvisosCfg(){
     linha("teams", "Teams parado", "sem resposta há " + c.teamsMin + " min") +
     linha("chamados", "Chamados novos", "a fila inteira") +
     linha("email", "E-mail parado", "só sinalizado ou importante") +
+    (TAURI ? linha("zap", "WhatsApp", "mensagem que você ainda não abriu") : "") +
     '<div class="avt" style="margin-top:12px">Quando posso falar</div>' +
     '<div class="avl">' + horas("de", "das") + " " + horas("ate", "às") + "</div>" +
     '<label class="avl"><input type="checkbox" data-av="uteis"' + (c.uteis ? " checked" : "") + "> só em dias úteis</label>" +
@@ -1026,7 +1075,8 @@ function desenharAvisosCfg(){
     '<div class="avt" style="margin-top:12px">Ajuste fino</div>' +
     '<div class="avl">reunião: <input type="number" data-av="minutos" min="1" max="60" value="' + c.minutos + '" style="width:58px"> min antes</div>' +
     '<div class="avl">Teams: parado há <input type="number" data-av="teamsMin" min="5" max="480" value="' + c.teamsMin + '" style="width:58px"> min</div>' +
-    '<div class="avl">e-mail: parado há <input type="number" data-av="emailHoras" min="1" max="72" value="' + c.emailHoras + '" style="width:58px"> h</div>';
+    '<div class="avl">e-mail: parado há <input type="number" data-av="emailHoras" min="1" max="72" value="' + c.emailHoras + '" style="width:58px"> h</div>' +
+    (TAURI ? '<div class="avl">WhatsApp: não aberto há <input type="number" data-av="zapMin" min="5" max="240" value="' + c.zapMin + '" style="width:58px"> min</div>' : "");
 }
 
 /* ---------------- app do Windows: atalhos ---------------- */
@@ -1039,6 +1089,8 @@ if(TAURI){
       if(ev.payload === "inicio"){ irAba("conv"); gravar(); } else pararGravar();
     });
     TAURI.event.listen("pulse://mostrar", function(){ irAba("conv"); });
+    TAURI.event.listen("pulse://notificacoes", function(ev){ olharNotificacoes(ev.payload); });
+    TAURI.event.listen("pulse://notificacoes-estado", function(ev){ estadoNotificacoes(ev.payload); });
   }catch(e){ /* versão do app sem eventos */ }
 }
 $("abrirPD").addEventListener("click", function(){ abrirLink(new URL("./", location.href).href); });
