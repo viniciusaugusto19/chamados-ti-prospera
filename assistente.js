@@ -815,6 +815,8 @@ function avisar(a){
   if(a.tipo === "lembrete") bts = '<button class="bt" type="button" data-adiar>+15 min</button>' + (a.tarefa ? '<button class="bt" type="button" data-concluir>Concluir tarefa</button>' : "") + bts;
   if(a.tipo === "rotina") bts = '<button class="bt pri" type="button" data-feito>Feito</button>' + bts;
   if(a.tipo === "prazo") bts = '<button class="bt pri" type="button" data-concluir>Concluir</button>' + bts;
+  if(a.tipo === "chamado") bts = '<button class="bt pri" type="button" data-chamado="' + esc(a.id) + '">Abrir chamado</button>' + bts;
+  if(a.tipo === "reuniao" || a.tipo === "teams" || a.tipo === "email") bts = '<button class="bt" type="button" data-silenciar>Silenciar 1 h</button>' + bts;
   d.innerHTML = "<b>" + esc(a.titulo) + "</b>" + esc(a.texto) + '<div class="bts">' + bts + "</div>";
   d.addEventListener("click", function(ev){
     var b = ev.target.closest("button"); if(!b) return;
@@ -824,21 +826,207 @@ function avisar(a){
     }
     if(b.hasAttribute("data-concluir")) acao({acao: "tarefa.mudar", id: a.tarefa, situacao: "feita"});
     if(b.hasAttribute("data-feito")) acao({acao: "rotina.marcar", id: a.id, feito: true});
+    if(b.hasAttribute("data-silenciar")){ guardar(AV.silencio, Date.now() + 3600000); calar(); falaSistema("Voz silenciada por 1 hora."); }
+    var ch = b.getAttribute("data-chamado");
+    if(ch) abrirLink(new URL("./?chamado=" + encodeURIComponent(ch), location.href).href);
     d.remove();
   });
   $("avisos").appendChild(d);
   mostrarJanela();
   notificar(NOME_ASSIST + " · " + a.titulo, a.texto);
-  if(carregar(PD.falar, false)) dizer(a.titulo + ": " + a.texto);
+  if(podeFalar(a.tipo)) dizer(a.titulo + ": " + a.texto);
 }
 function verAvisos(){
   if(!sessao) return;
-  pedir({acao: "avisos"}).then(function(r){
+  /* a fila do Bitrix só é consultada de 3 em 3 minutos: o resto dos avisos é do banco e sai barato */
+  var querChamados = cfgAvisos().chamados && Date.now() - VIG.chamadosEm > 180000;
+  if(querChamados) VIG.chamadosEm = Date.now();
+  pedir({acao: "avisos", chamados: querChamados}).then(function(r){
+    (r.chamados || []).forEach(function(x){ x.tipo = "chamado"; avisar(x); });
     (r.lembretes || []).forEach(function(x){ x.tipo = "lembrete"; avisar(x); });
     (r.rotina || []).forEach(function(x){ x.tipo = "rotina"; avisar(x); });
     (r.prazos || []).forEach(function(x){ x.tipo = "prazo"; avisar(x); });
     if((r.lembretes || []).length) atualizarListas();
   }, function(){ /* sem rede: tenta no próximo minuto */ });
+}
+
+/* ---------------- o vigia: avisa sem gastar IA ----------------
+   Reunião que vai começar, mensagem de Teams parada, chamado novo na fila e
+   e-mail esperando resposta são conta de relógio, não raciocínio. Nada disso
+   passa pela IA, então a cota diária continua inteira para a conversa — e o
+   Pulse pode vigiar o dia todo sem queimar nada.
+
+   Cada fonte tem seu ritmo e o relógio de um minuto decide a vez de cada uma.
+   O que já foi avisado fica na mesma marca dos lembretes ("avisados"), então
+   ninguém leva o mesmo aviso duas vezes. */
+var AV = {cfg: "pulse.avisos", silencio: "pulse.silencio"};
+var AV_PADRAO = {
+  reuniao: true, teams: true, chamados: true, email: false,
+  voz_reuniao: true, voz_prazo: true, voz_teams: true, voz_lembrete: true, voz_rotina: true,
+  voz_chamado: true, voz_email: false,
+  minutos: 10,        /* quanto antes avisar da reunião */
+  teamsMin: 30,       /* mensagem parada por este tempo vira aviso */
+  emailHoras: 4,
+  de: 8, ate: 18, uteis: true
+};
+function cfgAvisos(){
+  var c = carregar(AV.cfg, null) || {}, o = {};
+  Object.keys(AV_PADRAO).forEach(function(k){ o[k] = c[k] === undefined ? AV_PADRAO[k] : c[k]; });
+  return o;
+}
+function salvarCfg(c){ guardar(AV.cfg, c); }
+var VIG = {agenda: null, agendaEm: 0, teamsEm: 0, emailEm: 0, chamadosEm: 0};
+/* fonte (o que se liga no painel) → tipo do aviso que ela gera (o que decide a voz) */
+var AV_TIPO = {reuniao: "reuniao", teams: "teams", chamados: "chamado", email: "email"};
+
+/* "2026-12-15 14:30" (hora de São Paulo) → minutos desde então; negativo é futuro */
+function minutosDesde(s){
+  /* Date.parse aceita quase qualquer coisa: "qualquerTcoisa:00-03:00" vira o ano
+     2000 em vez de dar erro. Confere o formato primeiro, para campo estranho da
+     Microsoft virar null e não uma data absurda. */
+  s = String(s === null || s === undefined ? "" : s);
+  if(!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s)) return null;
+  var t = Date.parse(s.replace(" ", "T").slice(0, 16) + ":00-03:00");
+  return isNaN(t) ? null : Math.round((Date.now() - t) / 60000);
+}
+/* está dentro de um compromisso da agenda agora? (para não falar por cima de ninguém) */
+function emReuniao(){
+  return (VIG.agenda || []).some(function(e){
+    if(e.dia_todo || !e.inicio) return false;
+    var ini = minutosDesde(e.inicio);
+    var fim = minutosDesde(e.inicio.slice(0, 11) + e.fim);
+    return ini !== null && fim !== null && ini >= 0 && fim < 0;
+  });
+}
+function silenciado(){ return Date.now() < (Number(carregar(AV.silencio, 0)) || 0); }
+/* a voz tem mais regras que o aviso escrito: o cartão sempre aparece, a fala é que se cala */
+function podeFalar(tipo){
+  if(!carregar(PD.falar, false)) return false;
+  var c = cfgAvisos();
+  if(c["voz_" + tipo] === false) return false;
+  if(silenciado()) return false;
+  var d = new Date(Date.now() - 3 * 3600000), dow = d.getUTCDay(), h = d.getUTCHours();
+  if(c.uteis && (dow === 0 || dow === 6)) return false;
+  if(h < c.de || h >= c.ate) return false;
+  if(emReuniao()) return false;      /* falar durante reunião é pior que não avisar */
+  return true;
+}
+function olharAgenda(c){
+  (VIG.agenda || []).forEach(function(e){
+    if(e.dia_todo || !e.inicio) return;
+    var faltam = -minutosDesde(e.inicio);
+    /* a janela vai um pouco para trás de propósito: reunião que começou há três
+       minutos ainda vale aviso (o arredondamento sozinho já tira o zero do lugar,
+       e quem acabou de abrir o Pulse não pode perder a reunião que está rolando) */
+    if(faltam === null || faltam < -5 || faltam > c.minutos) return;
+    avisar({tipo: "reuniao", chave: "re:" + e.inicio,
+      titulo: faltam <= 1 ? "Reunião agora" : "Reunião em " + faltam + " min",
+      texto: (e.assunto || "(sem assunto)") + (e.local ? " · " + e.local : "") + (e.online ? " · Teams" : "")});
+  });
+}
+function olharTeams(c){
+  FERR.teams_conversas({max: 15}).then(function(r){
+    (r.conversas || []).forEach(function(x){
+      if(!x.ultima_de || x.ultima_de === "você" || !x.quando) return;
+      var min = minutosDesde(x.quando);
+      /* nem recente demais (deixa a pessoa responder), nem velha demais (já passou) */
+      if(min === null || min < c.teamsMin || min > 1440) return;
+      avisar({tipo: "teams", chave: "tm:" + x.chat_id + ":" + x.quando,
+        titulo: "Teams esperando há " + horasMin(min),
+        texto: x.ultima_de + ": " + String(x.ultima || "").slice(0, 140)});
+    });
+  }, function(){ /* Microsoft fora: tenta de novo no próximo ciclo */ });
+}
+function olharEmail(c){
+  FERR.emails_buscar({so_nao_lidos: true, max: 15}).then(function(r){
+    (r.emails || []).forEach(function(m){
+      var min = minutosDesde(m.recebido);
+      if(min === null || min < c.emailHoras * 60 || min > 7 * 1440) return;
+      if(!m.sinalizado && !m.importante) return;    /* só o que foi marcado: o resto é ruído */
+      avisar({tipo: "email", chave: "em:" + m.id,
+        titulo: "E-mail parado há " + horasMin(min),
+        texto: (m.de || "") + " · " + String(m.assunto || "(sem assunto)").slice(0, 120)});
+    });
+  }, function(){});
+}
+function horasMin(min){
+  if(min < 60) return min + " min";
+  var h = Math.floor(min / 60);
+  return h < 24 ? h + " h" : Math.floor(h / 24) + " dia(s)";
+}
+function vigiar(){
+  if(!sessao) return;
+  var c = cfgAvisos(), agora = Date.now();
+  if(msConta && c.reuniao && agora - VIG.agendaEm > 600000){
+    VIG.agendaEm = agora;
+    FERR.agenda({}).then(function(r){ VIG.agenda = r.compromissos || []; }, function(){});
+  }
+  if(c.reuniao) olharAgenda(c);
+  if(msConta && c.teams && agora - VIG.teamsEm > 180000){ VIG.teamsEm = agora; olharTeams(c); }
+  if(msConta && c.email && agora - VIG.emailEm > 300000){ VIG.emailEm = agora; olharEmail(c); }
+}
+
+/* ---------------- painel dos avisos ----------------
+   Fica ao lado do painel de voz, no mesmo molde: criado aqui, para o HTML não
+   precisar saber de nada. Cada fonte liga e desliga sozinha, e a coluna da
+   direita diz se aquela fonte pode falar alto ou se fica só no cartão. */
+function painelAvisos(abrir){
+  var p = $("painelAvisos");
+  if(!p){
+    p = document.createElement("div"); p.id = "painelAvisos"; p.hidden = true;
+    p.setAttribute("role", "dialog"); p.setAttribute("aria-label", "Avisos do Pulse");
+    p.style.cssText = "position:fixed;top:52px;right:10px;z-index:50;width:min(330px,calc(100vw - 20px));max-height:calc(100vh - 70px);overflow:auto;" +
+      "background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 11px;box-shadow:0 10px 30px rgba(0,0,0,.45)";
+    document.body.appendChild(p);
+    p.addEventListener("change", function(ev){
+      var el = ev.target, c = cfgAvisos(), k = el.getAttribute("data-av");
+      if(!k) return;
+      c[k] = el.type === "checkbox" ? el.checked : Number(el.value);
+      salvarCfg(c); desenharAvisosCfg();
+    });
+    p.addEventListener("click", function(ev){
+      var b = ev.target.closest("button[data-sil]"); if(!b) return;
+      guardar(AV.silencio, b.getAttribute("data-sil") === "0" ? 0 : Date.now() + 3600000);
+      if(b.getAttribute("data-sil") !== "0") calar();
+      desenharAvisosCfg();
+    });
+    document.addEventListener("click", function(ev){
+      if(p.hidden) return;
+      if(!p.contains(ev.target) && ev.target.id !== "btAvisos") p.hidden = true;
+    });
+  }
+  if(abrir === false){ p.hidden = true; return; }
+  desenharAvisosCfg(); p.hidden = false;
+}
+function desenharAvisosCfg(){
+  var p = $("painelAvisos"); if(!p) return;
+  var c = cfgAvisos(), sil = silenciado();
+  var linha = function(k, nome, det){
+    return '<div class="avc"><label class="avn"><input type="checkbox" data-av="' + k + '"' + (c[k] ? " checked" : "") + "> " + nome +
+      (det ? '<i>' + det + "</i>" : "") + "</label>" +
+      '<label class="avv" title="Falar em voz alta"><input type="checkbox" data-av="voz_' + AV_TIPO[k] + '"' +
+      (c["voz_" + AV_TIPO[k]] ? " checked" : "") + (c[k] ? "" : " disabled") + "> 🔈</label></div>";
+  };
+  var horas = function(k, rot){
+    var o = "";
+    for(var i = 0; i <= 23; i++) o += '<option value="' + i + '"' + (c[k] === i ? " selected" : "") + ">" + (i < 10 ? "0" + i : i) + ":00</option>";
+    return rot + ' <select data-av="' + k + '">' + o + "</select>";
+  };
+  p.innerHTML = '<div class="avt">O que me avisar</div>' +
+    linha("reuniao", "Reuniões", "avisa " + c.minutos + " min antes") +
+    linha("teams", "Teams parado", "sem resposta há " + c.teamsMin + " min") +
+    linha("chamados", "Chamados novos", "a fila inteira") +
+    linha("email", "E-mail parado", "só sinalizado ou importante") +
+    '<div class="avt" style="margin-top:12px">Quando posso falar</div>' +
+    '<div class="avl">' + horas("de", "das") + " " + horas("ate", "às") + "</div>" +
+    '<label class="avl"><input type="checkbox" data-av="uteis"' + (c.uteis ? " checked" : "") + "> só em dias úteis</label>" +
+    '<div class="avh">Calado durante reunião, sempre. O cartão continua aparecendo.</div>' +
+    (sil ? '<button class="bt pri" type="button" data-sil="0" style="width:100%;margin-top:8px">Voltar a falar</button>'
+         : '<button class="bt" type="button" data-sil="1" style="width:100%;margin-top:8px">Silenciar por 1 hora</button>') +
+    '<div class="avt" style="margin-top:12px">Ajuste fino</div>' +
+    '<div class="avl">reunião: <input type="number" data-av="minutos" min="1" max="60" value="' + c.minutos + '" style="width:58px"> min antes</div>' +
+    '<div class="avl">Teams: parado há <input type="number" data-av="teamsMin" min="5" max="480" value="' + c.teamsMin + '" style="width:58px"> min</div>' +
+    '<div class="avl">e-mail: parado há <input type="number" data-av="emailHoras" min="1" max="72" value="' + c.emailHoras + '" style="width:58px"> h</div>';
 }
 
 /* ---------------- app do Windows: atalhos ---------------- */
@@ -879,6 +1067,7 @@ function iniciar(){
     sugestoes();
     atualizarListas();
     verAvisos(); setInterval(verAvisos, 60000);
+    vigiar(); setInterval(vigiar, 60000);
     if(TAURI && TAURI.notification) TAURI.notification.isPermissionGranted().then(function(ok){ if(!ok) return TAURI.notification.requestPermission(); }).catch(function(){});
     else if(window.Notification && Notification.permission === "default") try{ Notification.requestPermission(); }catch(e){}
   }, function(e){
@@ -888,6 +1077,15 @@ function iniciar(){
     fala("erro", esc(e.message));
   });
 }
+/* o botão nasce aqui, ao lado do de voz */
+(function(){
+  var b = document.createElement("button");
+  b.className = "ib"; b.id = "btAvisos"; b.type = "button"; b.textContent = "🔔";
+  b.title = "O que o Pulse me avisa";
+  b.addEventListener("click", function(ev){ ev.stopPropagation(); painelAvisos($("painelAvisos") && !$("painelAvisos").hidden ? false : true); });
+  var ref = $("falar");
+  if(ref && ref.parentNode) ref.parentNode.insertBefore(b, ref.nextSibling);
+})();
 mostrarFalar();
 msIniciar().then(function(){
   if(!sessao) pedirLogin(""); else iniciar();
