@@ -593,46 +593,106 @@ function tvChamados(){
       : '<div class="tv-p good"><b>Nenhum chamado em atraso</b><span>tudo dentro do prazo</span></div>') + "</div>";
 }
 /* ---- tela 3: internet nas últimas horas ----
-   A série da ponte usa {n, ok, lat, rx, tx}; usar outro nome de campo deixava a
-   tela em branco com "média — ms", que foi o que apareceu na TV. */
-function tvGrafico(vals, cor){
-  var v = vals.filter(function(x){ return x !== null && x !== undefined; });
-  if(v.length < 3) return '<div class="tv-sem">sem leitura suficiente no período</div>';
-  var max = Math.max.apply(null, v) || 1, n = vals.length, pts = [];
-  vals.forEach(function(x, i){ if(x !== null && x !== undefined) pts.push((i / (n - 1) * 100).toFixed(2) + "," + (100 - x / max * 92).toFixed(2)); });
-  return '<svg class="tv-g ' + (cor || "") + '" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="' + pts.join(" ") + '"/></svg>';
+   Três decisões que vieram de olhar a tela na parede:
+   1. Link sem história não ganha um quarto da tela. "FIBRA DEDICADA" fora há 3 h
+      e "Vivo" com 2 leituras viravam cartões grandes e vazios; agora são uma
+      faixa de uma linha no topo, e o espaço fica com quem tem o que mostrar.
+   2. A escala vai até o percentil 95, não até o máximo. Um pico isolado de 18 ms
+      num link que vive em 3 ms achatava a linha inteira contra o eixo.
+   3. 180 leituras em 900 px viram serrilha a três metros de distância: os pontos
+      são agrupados em ~40 colunas, com a faixa min–máx atrás da linha da média. */
+function tvPerc(vals, p){
+  var o = vals.filter(function(x){ return x !== null && x !== undefined; }).sort(function(a, b){ return a - b; });
+  return o.length ? o[Math.min(o.length - 1, Math.floor(o.length * p))] : null;
+}
+function tvAgrupa(vals, alvo){
+  var n = vals.length;
+  if(n <= alvo) return vals.map(function(v){ return v === null || v === undefined ? null : {med: v, min: v, max: v}; });
+  var tam = n / alvo, saida = [];
+  for(var i = 0; i < alvo; i++){
+    var a = Math.floor(i * tam), b = Math.max(Math.floor((i + 1) * tam), a + 1);
+    var bl = vals.slice(a, b).filter(function(v){ return v !== null && v !== undefined; });
+    saida.push(bl.length ? {med: bl.reduce(function(x, y){ return x + y; }, 0) / bl.length,
+      min: Math.min.apply(null, bl), max: Math.max.apply(null, bl)} : null);
+  }
+  return saida;
+}
+function tvGrafico(vals, cor, unidade){
+  var puros = vals.filter(function(x){ return x !== null && x !== undefined; });
+  if(puros.length < 3) return '<div class="tv-sem">sem leitura suficiente no período</div>';
+  var pico = Math.max.apply(null, puros), p95 = tvPerc(vals, 0.95);
+  var teto = Math.max(p95 * 1.3, 1);
+  if(pico <= teto) teto = Math.max(pico * 1.15, 1);
+  var col = tvAgrupa(vals, 40), n = col.length;
+  var px = function(i){ return (i / (n - 1) * 100).toFixed(2); };
+  var py = function(v){ return (100 - Math.min(100, v / teto * 100)).toFixed(2); };
+  var linha = "", cima = [], baixo = [], pen = false;
+  col.forEach(function(c, i){
+    if(!c){ pen = false; return; }
+    linha += (pen ? "L" : "M") + px(i) + "," + py(c.med);
+    cima.push(px(i) + "," + py(c.max)); baixo.unshift(px(i) + "," + py(c.min));
+    pen = true;
+  });
+  var dec = function(v){ return monN(v, v < 10 ? 1 : 0); };
+  return '<div class="tv-gw"><svg class="tv-g ' + (cor || "") + '" viewBox="0 0 100 100" preserveAspectRatio="none">' +
+      '<line class="tv-eixo" x1="0" y1="50" x2="100" y2="50"/>' +
+      (cima.length > 2 ? '<polygon class="tv-faixa" points="' + cima.concat(baixo).join(" ") + '"/>' : "") +
+      '<path d="' + linha + '"/></svg>' +
+      '<i class="tv-esc tv-t">' + dec(teto) + (unidade || "") + "</i>" +
+      '<i class="tv-esc tv-m">' + dec(teto / 2) + "</i>" +
+      (pico > teto ? '<i class="tv-pico">pico ' + dec(pico) + (unidade || "") + "</i>" : "") + "</div>";
 }
 function tvInternet(){
-  var serie = MON.serie || [];
+  var serie = MON.serie || [], horas = MON.serieHoras || 3;
   var nomes = [];
   serie.forEach(function(p){ ((p.dados || {}).wan || []).forEach(function(w){ if(nomes.indexOf(w.n) < 0) nomes.push(w.n); }); });
-  var horas = MON.serieHoras || 3;
-  var cards = nomes.slice(0, 4).map(function(nome){
-    var lats = [], foras = 0, rxs = [];
+  var dados = nomes.map(function(nome){
+    var lats = [], traf = [], foras = 0;
     serie.forEach(function(p){
       var w = ((p.dados || {}).wan || []).filter(function(x){ return x.n === nome; })[0];
-      if(!w){ lats.push(null); rxs.push(null); return; }
-      if(w.ok === 1){ lats.push(w.lat === null || w.lat === undefined ? null : w.lat); rxs.push((w.rx || 0) + (w.tx || 0)); }
-      else { lats.push(null); rxs.push(null); foras++; }
+      if(!w){ lats.push(null); return; }
+      if(w.ok === 1){ lats.push(w.lat === null || w.lat === undefined ? null : w.lat); traf.push((w.rx || 0) + (w.tx || 0)); }
+      else { lats.push(null); foras++; }
     });
     var bons = lats.filter(function(x){ return x !== null; });
-    var med = bons.length ? Math.round(bons.reduce(function(a, b){ return a + b; }, 0) / bons.length) : null;
-    var pior = bons.length ? Math.max.apply(null, bons) : null;
-    var picoTraf = rxs.filter(function(x){ return x !== null; });
-    var cor = foras > serie.length / 2 ? "crit" : (med === null ? "" : (med > 80 ? "warn" : "good"));
-    var minutos = foras ? foras + " min fora" : "sem queda";
-    return '<div class="tv-gc"><div class="tv-gt"><b>' + esc(nome) + "</b><span>" +
-      (bons.length ? "média " + monN(med) + " ms · pico " + monN(pior) + " ms" : "sem resposta no período") +
-      " · " + minutos + "</span></div>" + tvGrafico(lats, cor) +
-      (picoTraf.length ? '<div class="tv-gr">pico de tráfego ' + tvMbps(Math.max.apply(null, picoTraf)) + " Mbps</div>" : "") + "</div>";
-  }).join("");
+    return {nome: nome, lats: lats, foras: foras, bons: bons.length, traf: traf,
+      med: bons.length ? bons.reduce(function(a, b){ return a + b; }, 0) / bons.length : null,
+      pico: traf.length ? Math.max.apply(null, traf) : 0};
+  });
+  /* com história própria de um lado; mudos do outro */
+  var vivos = dados.filter(function(d){ return d.bons >= 10; });
+  var mudos = dados.filter(function(d){ return d.bons < 10; });
+  var dec = function(v){ return monN(v, v < 10 ? 1 : 0); };
+  var dur = function(min){
+    if(min < 60) return min + " min";
+    var h = Math.floor(min / 60), m = min % 60;
+    return h + " h" + (m ? " " + m + " min" : "");
+  };
+  var cartoes = vivos.map(function(d){
+    var cor = d.med > 80 ? "warn" : "good";
+    var queda = d.foras ? dur(d.foras) + " fora" : "sem queda";
+    /* abaixo de 0,1 Mbps o número não diz nada e só ocupa a linha */
+    var traf = d.pico * 8 / 1000000 >= 0.1 ? " · pico de tráfego " + tvMbps(d.pico) + " Mbps" : "";
+    return '<div class="tv-gc"><div class="tv-gt"><b>' + esc(d.nome) + "</b>" +
+      '<span>média ' + dec(d.med) + " ms · " + queda + traf + "</span></div>" +
+      tvGrafico(d.lats, cor, " ms") + "</div>";
+  });
   var wifi = serie.map(function(p){ var w = (p.dados || {}).wifi; return w === undefined ? null : w; });
-  var temWifi = wifi.filter(function(x){ return x !== null; }).length > 2;
+  if(wifi.filter(function(x){ return x !== null; }).length > 2){
+    cartoes.push('<div class="tv-gc"><div class="tv-gt"><b>Aparelhos no Wi-Fi</b><span>agora ' +
+      monN(wifi[wifi.length - 1]) + " · pico " + monN(Math.max.apply(null, wifi.filter(function(x){ return x !== null; }))) +
+      "</span></div>" + tvGrafico(wifi, "neutro", "") + "</div>");
+  }
+  var faixa = mudos.map(function(d){
+    var fora = d.foras >= serie.length - 2;
+    return '<div class="tv-mudo ' + (fora ? "crit" : "") + '"><b>' + esc(d.nome) + "</b><span>" +
+      (fora ? "fora o período todo (" + dur(d.foras) + ")"
+            : (d.bons ? "só " + d.bons + " leitura(s) no período" : "a ponte não leu este link")) + "</span></div>";
+  }).join("");
   return tvCabecalho("Internet · últimas " + horas + " h") +
-    '<div class="tv-graf">' + (cards || '<div class="tv-sem">a ponte ainda não mandou leituras dos links</div>') +
-      (temWifi ? '<div class="tv-gc"><div class="tv-gt"><b>Aparelhos no Wi-Fi</b><span>agora ' + monN(wifi[wifi.length - 1]) +
-        " · pico " + monN(Math.max.apply(null, wifi.filter(function(x){ return x !== null; }))) + "</span></div>" + tvGrafico(wifi, "") + "</div>" : "") +
-    "</div>";
+    (faixa ? '<div class="tv-mudos">' + faixa + "</div>" : "") +
+    '<div class="tv-graf">' + (cartoes.length ? cartoes.join("") :
+      '<div class="tv-sem">a ponte ainda não mandou leituras com história suficiente</div>') + "</div>";
 }
 /* ---- tela 4: computadores ---- */
 function tvPcs(){
@@ -651,9 +711,12 @@ function tvPcs(){
       : '<div class="tv-p good"><b>Nenhum computador com alerta</b><span>todos dentro do esperado</span></div>') + "</div>";
 }
 /* ---- tela 5: Grafana ----
-   O painel entra num iframe. Se o Grafana estiver em http e o PulseDesk em https,
-   o navegador recusa e o quadro fica em branco: aqui isso vira um aviso legível,
-   em vez de um retângulo vazio na parede. */
+   O painel entra num iframe, e um iframe que não carrega vira um retângulo cinza
+   com um ícone de página quebrada — foi o que apareceu na TV. A verificação
+   antiga só olhava "http dentro de https"; o Grafana passou para https num IP
+   interno, com certificado próprio, e escapou dela. Agora o alcance é testado
+   de verdade antes de montar o quadro, e a falha vira um aviso que diz o que
+   fazer na própria TV. */
 function tvGrafanaUrl(){
   var g = MON.estado && MON.estado.grafana ? MON.estado.grafana.dados : null;
   var base = (load("ctip.grafanaBase", "") || (g && g.base) || "").replace(/\/+$/, "");
@@ -661,14 +724,41 @@ function tvGrafanaUrl(){
   if(!base || !painel) return "";
   return base + painel + (painel.indexOf("?") >= 0 ? "&" : "?") + "kiosk&theme=" + (document.documentElement.getAttribute("data-tema") === "claro" ? "light" : "dark");
 }
+function tvGrafanaBase(){
+  var g = MON.estado && MON.estado.grafana ? MON.estado.grafana.dados : null;
+  return (load("ctip.grafanaBase", "") || (g && g.base) || "").replace(/\/+$/, "");
+}
+function tvGfAviso(titulo, texto, extra){
+  return tvCabecalho("Grafana") + '<div class="tv-prob"><div class="tv-p crit"><b>' + titulo + "</b><span>" + texto + "</span></div>" +
+    (extra ? '<div class="tv-p"><b>O que fazer</b><span>' + extra + "</span></div>" : "") + "</div>";
+}
+/* fetch no-cors: resolve se o navegador consegue chegar ao servidor (mesmo sem
+   poder ler a resposta), e rejeita quando o certificado é recusado ou o host
+   não responde — que são justamente os dois casos do quadro cinza. */
+function tvTestarGrafana(url){
+  if(MON.tvGfTestando) return;
+  MON.tvGfTestando = true;
+  var fim = function(ok){
+    MON.tvGfTestando = false; MON.tvGfOk = ok; MON.tvGfQuando = Date.now();
+    if(MON.tv){ var c = $("monTVcorpo"); if(c) c.removeAttribute("data-tela"); monPintarTV(); }
+  };
+  fetch(url, {mode: "no-cors", cache: "no-store"}).then(function(){ fim(true); }, function(){ fim(false); });
+}
 function tvGrafana(){
-  var url = tvGrafanaUrl();
-  if(!url) return tvCabecalho("Grafana") + '<div class="tv-prob"><div class="tv-p warn"><b>Falta o endereço do painel</b><span>escolha um painel na aba Monitoramento › Grafana</span></div></div>';
-  if(/^http:/i.test(url) && location.protocol === "https:"){
-    return tvCabecalho("Grafana") + '<div class="tv-prob"><div class="tv-p crit"><b>O navegador não abre este painel aqui</b>' +
-      "<span>o Grafana responde em http e o PulseDesk está em https; falta o certificado no srv-monitoramento</span></div>" +
-      '<div class="tv-p"><b>Enquanto isso</b><span>abra o Grafana direto na TV, em outra aba, ou tire o Grafana do rodízio</span></div></div>';
-  }
+  var url = tvGrafanaUrl(), base = tvGrafanaBase();
+  if(!url) return tvGfAviso("Falta escolher o painel", "nenhum painel do Grafana foi escolhido ainda",
+    "abra Monitoramento › Grafana no painel e escolha um");
+  if(/^http:/i.test(url) && location.protocol === "https:")
+    return tvGfAviso("O navegador não abre este painel aqui",
+      "o Grafana responde em http e o PulseDesk está em https; o navegador recusa misturar os dois",
+      "instalar o certificado no srv-monitoramento, ou tirar o Grafana do rodízio em Telas");
+  /* o resultado vale por 5 min: se alguém aceitar o certificado na TV, volta sozinho */
+  if(MON.tvGfOk !== undefined && MON.tvGfQuando && Date.now() - MON.tvGfQuando > 300000) MON.tvGfOk = undefined;
+  if(MON.tvGfOk === undefined){ tvTestarGrafana(url); return tvCabecalho("Grafana") + '<div class="tv-sem">verificando o painel…</div>'; }
+  if(MON.tvGfOk === false)
+    return tvGfAviso("O navegador desta TV não chega no painel",
+      "o Grafana usa https com certificado próprio e ainda não foi aceito neste navegador — ou o srv-monitoramento está fora",
+      'abra <b>' + esc(base) + '</b> numa aba desta TV, siga em Avançado → Continuar, e volte; se nem lá abrir, o servidor é que está fora');
   return tvCabecalho("Grafana") + '<iframe class="tv-gf" src="' + esc(url) + '" referrerpolicy="no-referrer"></iframe>';
 }
 /* ---- pintura e controles ---- */
@@ -931,14 +1021,29 @@ function tvConfig(){
     ".tv-m{flex:1 1 150px;padding:10px 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface);display:flex;justify-content:space-between;align-items:baseline;gap:10px}" +
     ".tv-m span{font-size:.95rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.tv-m b{font-size:1.5rem;white-space:nowrap}" +
     ".tv-m.good b{color:var(--good)}.tv-m.warn b{color:var(--warn)}.tv-m.crit b{color:var(--crit)}" +
-    ".tv-gr{margin-top:auto;padding-top:8px;font-size:1rem;color:var(--muted)}.tv-sem{padding:20px;color:var(--muted);font-size:1.1rem}" +
+    ".tv-gr{margin-top:auto;padding-top:8px;font-size:1rem;color:var(--muted)}" +
+    ".tv-sem{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:1.15rem;text-align:center}" +
     ".tv-f{flex:1 1 130px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);display:flex;justify-content:space-between;align-items:baseline}" +
     ".tv-f b{font-size:1.2rem}.tv-f span{font-size:1.8rem;font-weight:700;color:var(--accent)}" +
-    ".tv-graf{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:18px;align-content:start;align-items:start}" +
-    ".tv-gc{padding:16px 20px;border:1px solid var(--line);border-radius:16px;background:var(--surface);display:flex;flex-direction:column}" +
-    ".tv-gt{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}.tv-gt span{text-align:right}.tv-gt b{font-size:1.35rem}.tv-gt span{color:var(--muted);font-size:1.05rem}" +
-    ".tv-g{width:100%;height:min(30vh,280px);display:block}.tv-g polyline{fill:none;stroke:var(--muted);stroke-width:1.6;vector-effect:non-scaling-stroke}" +
-    ".tv-g.good polyline{stroke:var(--good)}.tv-g.warn polyline{stroke:var(--warn)}" +
+    ".tv-graf{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));grid-auto-rows:1fr;gap:18px}" +
+    ".tv-mudos{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}" +
+    ".tv-mudo{flex:1 1 260px;padding:10px 16px;border:1px solid var(--line);border-left:5px solid var(--muted);border-radius:11px;background:var(--surface);display:flex;justify-content:space-between;align-items:baseline;gap:12px}" +
+    ".tv-mudo.crit{border-left-color:var(--crit)}.tv-mudo.crit b{color:var(--crit)}" +
+    ".tv-mudo b{font-size:1.15rem;white-space:nowrap}.tv-mudo span{font-size:.95rem;color:var(--muted);text-align:right}" +
+    ".tv-gc{padding:16px 22px;border:1px solid var(--line);border-radius:16px;background:var(--surface);display:flex;flex-direction:column;min-height:0;overflow:hidden}" +
+    ".tv-gt{margin-bottom:12px;flex:none}.tv-gt b{display:block;font-size:1.45rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    ".tv-gt span{display:block;color:var(--muted);font-size:1.05rem;margin-top:3px}" +
+    ".tv-gw{position:relative;flex:1;min-height:140px;margin-left:54px;border-left:1px solid var(--line);border-bottom:1px solid var(--line)}" +
+    ".tv-g{position:absolute;inset:0;width:100%;height:100%;display:block}" +
+    ".tv-g path{fill:none;stroke:var(--muted);stroke-width:2.4;vector-effect:non-scaling-stroke;stroke-linejoin:round}" +
+    ".tv-g .tv-faixa{fill:var(--muted);opacity:.13;stroke:none}.tv-g .tv-eixo{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:4 5}" +
+    ".tv-g.good path{stroke:var(--good)}.tv-g.good .tv-faixa{fill:var(--good)}" +
+    ".tv-g.warn path{stroke:var(--warn)}.tv-g.warn .tv-faixa{fill:var(--warn)}" +
+    ".tv-g.neutro path{stroke:var(--accent)}.tv-g.neutro .tv-faixa{fill:var(--accent)}" +
+    ".tv-esc{position:absolute;left:-54px;width:46px;text-align:right;font-style:normal;font-size:.95rem;color:var(--muted);line-height:1}" +
+    ".tv-esc.tv-t{top:-6px}.tv-esc.tv-m{top:calc(50% - 6px)}" +
+    ".tv-gw:after{content:\"0\";position:absolute;left:-54px;bottom:-7px;width:46px;text-align:right;font-size:.95rem;color:var(--muted);line-height:1}" +
+    ".tv-pico{position:absolute;right:4px;top:-7px;font-style:normal;font-size:.95rem;color:var(--warn)}" +
     ".tv-gf{width:100%;height:calc(100vh - 150px);border:0;border-radius:14px;background:var(--surface)}" +
     "@media (min-width:1400px){.tv-topo{font-size:2rem}.tv-b{padding:28px 30px}.tv-b b{font-size:4.4rem}.tv-b span{font-size:1.15rem}" +
     ".tv-p{padding:18px 24px}.tv-p b{font-size:1.5rem}.tv-p span{font-size:1.2rem}.tv-f{padding:16px 22px}.tv-f b{font-size:1.4rem}.tv-f span{font-size:2.2rem}}" +
