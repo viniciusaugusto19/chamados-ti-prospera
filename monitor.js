@@ -516,22 +516,50 @@ function tvCabecalho(titulo, extra){
 function tvBig(rot, val, cor, sub){
   return '<div class="tv-b ' + (cor || "") + '"><span>' + rot + "</span><b>" + val + "</b>" + (sub ? "<i>" + sub + "</i>" : "") + "</div>";
 }
-/* ---- tela 1: monitoramento (a que já existia) ---- */
+/* ---- tela 1: a rede agora ----
+   Numa parede, o espaço é o recurso: a ponte já manda saúde, consumo, PoE e
+   usuários, e antes nada disso aparecia. */
+function tvMbps(bytesPorSeg){
+  if(bytesPorSeg === null || bytesPorSeg === undefined) return "—";
+  var m = bytesPorSeg * 8 / 1000000;
+  return m >= 100 ? Math.round(m) : m.toFixed(1).replace(".", ",");
+}
 function tvRede(){
   var r = monResumo(), u = r.u;
   var abertos = (typeof chamados !== "undefined" && chamados ? chamados : []).filter(function(c){ return !fechado(c); });
   var estour = typeof situacao === "function" ? abertos.filter(function(c){ try{ var sx = situacao(c); return sx && (sx.cls === "crit" || sx.cor === "crit"); }catch(e){ return false; } }).length : 0;
   var hoje = new Date(); hoje.setHours(0, 0, 0, 0);
   var novos = (typeof chamados !== "undefined" && chamados ? chamados : []).filter(function(c){ return new Date(c.aberto) >= hoje; }).length;
+  var saude = u.saude_media;
+  var mini = function(rot, val, cor){ return '<div class="tv-m ' + (cor || "") + '"><span>' + rot + "</span><b>" + val + "</b></div>"; };
   return tvCabecalho("TI Prospera · ao vivo") +
     '<div class="tv-grade">' +
-      r.wans.map(function(w){ return tvBig(esc(w.nome), w.status === 1 ? monN(w.latencia) + "<small> ms</small>" : "FORA", w.status === 1 ? (w.latencia > 80 ? "warn" : "good") : "crit", w.status === 1 ? "perda " + monN(w.perda, 1) + "%" : "sem resposta"); }).join("") +
-      tvBig("Wi-Fi", r.aps.length ? r.apOk + "/" + r.aps.length + "<small> APs</small>" : "—", r.apOk === r.aps.length ? "good" : "crit", (u.wifi_total !== undefined ? monN(u.wifi_total) + " aparelhos" : "")) +
-      tvBig("Telefonia", r.tel.length ? (r.telOk === r.tel.length ? "OK" : r.telOk + "/" + r.tel.length) : "—", !r.tel.length ? "" : (r.telOk === r.tel.length ? "good" : "crit")) +
-      tvBig("Sistemas", r.svc.length ? (r.svcOk === r.svc.length ? "OK" : r.svcOk + "/" + r.svc.length) : "—", !r.svc.length ? "" : (r.svcOk === r.svc.length ? "good" : "warn")) +
-      tvBig("Chamados abertos", String(abertos.length), "", novos + " novos hoje" + (estour ? " · " + estour + " fora do prazo" : "")) +
+      r.wans.map(function(w){
+        var sub = w.status === 1
+          ? (w.perda !== null && w.perda !== undefined ? "perda " + monN(w.perda, 1) + "% · " : "") + "↓ " + tvMbps(w.rx) + " ↑ " + tvMbps(w.tx) + " Mbps"
+          : "sem resposta" + (w.velocidade ? " · " + esc(w.velocidade) : "");
+        return tvBig(esc(w.nome), w.status === 1 ? monN(w.latencia) + "<small> ms</small>" : "FORA", w.status === 1 ? (w.latencia > 80 ? "warn" : "good") : "crit", sub);
+      }).join("") +
+      tvBig("Wi-Fi", r.aps.length ? r.apOk + "/" + r.aps.length + "<small> APs</small>" : "—", r.apOk === r.aps.length ? "good" : "crit",
+        (u.wifi_total !== undefined && u.wifi_total !== null ? monN(u.wifi_total) + " aparelhos" : "")) +
+      (saude !== undefined && saude !== null
+        ? tvBig("Saúde da rede", monN(saude, 1) + "<small>%</small>", saude >= 95 ? "good" : (saude >= 85 ? "warn" : "crit"),
+            (u.wifi_sinal_fraco ? u.wifi_sinal_fraco + " com sinal fraco" : "sinal bom em todos"))
+        : tvBig("Telefonia", r.tel.length ? (r.telOk === r.tel.length ? "OK" : r.telOk + "/" + r.tel.length) : "—", !r.tel.length ? "" : (r.telOk === r.tel.length ? "good" : "crit"))) +
+      tvBig("Chamados abertos", String(abertos.length), estour ? "warn" : "", novos + " novos hoje" + (estour ? " · " + estour + " fora do prazo" : "")) +
     "</div>" +
-    '<div class="tv-prob">' + (r.at.length ? r.at.slice().sort(function(a, b){ return b.severidade - a.severidade; }).slice(0, 5).map(function(e){
+    '<div class="tv-mini">' +
+      (u.lan_usuarios !== undefined && u.lan_usuarios !== null ? mini("Cabo", monN(u.lan_usuarios)) : "") +
+      (u.wlan_usuarios !== undefined && u.wlan_usuarios !== null ? mini("Wi-Fi", monN(u.wlan_usuarios)) : "") +
+      (u.wlan_convidados ? mini("Convidados", monN(u.wlan_convidados)) : "") +
+      (u.www_latencia !== undefined && u.www_latencia !== null ? mini("Latência web", monN(u.www_latencia) + " ms", u.www_latencia > 80 ? "warn" : "good") : "") +
+      (r.tel.length ? mini("Telefonia", r.telOk === r.tel.length ? "OK" : r.telOk + "/" + r.tel.length, r.telOk === r.tel.length ? "good" : "crit") : "") +
+      (r.svc.length ? mini("Sistemas", r.svcOk === r.svc.length ? "OK" : r.svcOk + "/" + r.svc.length, r.svcOk === r.svc.length ? "good" : "warn") : "") +
+      ((u.switches || []).length ? mini("Switches", (u.switches || []).length + ((u.poe_total_w) ? " · " + monN(u.poe_total_w, 1) + " W" : "")) : "") +
+      ((u.portas_problema || []).length ? mini("Portas com erro", String((u.portas_problema || []).length), "warn") : "") +
+      (u.desconexoes_24h ? mini("Quedas de Wi-Fi 24 h", monN(u.desconexoes_24h), u.desconexoes_24h > 200 ? "warn" : "") : "") +
+    "</div>" +
+    '<div class="tv-prob">' + (r.at.length ? r.at.slice().sort(function(a, b){ return b.severidade - a.severidade; }).slice(0, 4).map(function(e){
       return '<div class="tv-p ' + SEV_COR[e.severidade] + '"><b>' + esc(e.nome) + "</b><span>" + esc(e.host) + " · há " + monDur(e.inicio) + "</span></div>"; }).join("")
       : '<div class="tv-p good"><b>Tudo funcionando</b><span>nenhum problema ativo no monitoramento</span></div>') + "</div>";
 }
@@ -564,34 +592,47 @@ function tvChamados(){
       return '<div class="tv-p ' + cor + '"><b>#' + esc(c.id) + " · " + esc(String(c.titulo || "").slice(0, 70)) + "</b><span>" + esc((c.responsavel || "sem responsável").split(" ")[0]) + " · aberto há " + monDur(c.aberto) + "</span></div>"; }).join("")
       : '<div class="tv-p good"><b>Nenhum chamado em atraso</b><span>tudo dentro do prazo</span></div>') + "</div>";
 }
-/* ---- tela 3: internet nas últimas horas ---- */
+/* ---- tela 3: internet nas últimas horas ----
+   A série da ponte usa {n, ok, lat, rx, tx}; usar outro nome de campo deixava a
+   tela em branco com "média — ms", que foi o que apareceu na TV. */
 function tvGrafico(vals, cor){
   var v = vals.filter(function(x){ return x !== null && x !== undefined; });
-  if(v.length < 3) return "";
+  if(v.length < 3) return '<div class="tv-sem">sem leitura suficiente no período</div>';
   var max = Math.max.apply(null, v) || 1, n = vals.length, pts = [];
   vals.forEach(function(x, i){ if(x !== null && x !== undefined) pts.push((i / (n - 1) * 100).toFixed(2) + "," + (100 - x / max * 92).toFixed(2)); });
   return '<svg class="tv-g ' + (cor || "") + '" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="' + pts.join(" ") + '"/></svg>';
 }
 function tvInternet(){
   var serie = MON.serie || [];
-  var nomes = {};
-  serie.forEach(function(p){ (p.dados.wan || []).forEach(function(w){ nomes[w.n] = 1; }); });
-  var links = Object.keys(nomes).slice(0, 4);
-  var horas = MON.serieHoras || 12;
-  var quedas = 0;
-  serie.forEach(function(p){ (p.dados.wan || []).forEach(function(w){ if(w.s !== 1) quedas++; }); });
+  var nomes = [];
+  serie.forEach(function(p){ ((p.dados || {}).wan || []).forEach(function(w){ if(nomes.indexOf(w.n) < 0) nomes.push(w.n); }); });
+  var horas = MON.serieHoras || 3;
+  var cards = nomes.slice(0, 4).map(function(nome){
+    var lats = [], foras = 0, rxs = [];
+    serie.forEach(function(p){
+      var w = ((p.dados || {}).wan || []).filter(function(x){ return x.n === nome; })[0];
+      if(!w){ lats.push(null); rxs.push(null); return; }
+      if(w.ok === 1){ lats.push(w.lat === null || w.lat === undefined ? null : w.lat); rxs.push((w.rx || 0) + (w.tx || 0)); }
+      else { lats.push(null); rxs.push(null); foras++; }
+    });
+    var bons = lats.filter(function(x){ return x !== null; });
+    var med = bons.length ? Math.round(bons.reduce(function(a, b){ return a + b; }, 0) / bons.length) : null;
+    var pior = bons.length ? Math.max.apply(null, bons) : null;
+    var picoTraf = rxs.filter(function(x){ return x !== null; });
+    var cor = foras > serie.length / 2 ? "crit" : (med === null ? "" : (med > 80 ? "warn" : "good"));
+    var minutos = foras ? foras + " min fora" : "sem queda";
+    return '<div class="tv-gc"><div class="tv-gt"><b>' + esc(nome) + "</b><span>" +
+      (bons.length ? "média " + monN(med) + " ms · pico " + monN(pior) + " ms" : "sem resposta no período") +
+      " · " + minutos + "</span></div>" + tvGrafico(lats, cor) +
+      (picoTraf.length ? '<div class="tv-gr">pico de tráfego ' + tvMbps(Math.max.apply(null, picoTraf)) + " Mbps</div>" : "") + "</div>";
+  }).join("");
+  var wifi = serie.map(function(p){ var w = (p.dados || {}).wifi; return w === undefined ? null : w; });
+  var temWifi = wifi.filter(function(x){ return x !== null; }).length > 2;
   return tvCabecalho("Internet · últimas " + horas + " h") +
-    '<div class="tv-graf">' + links.map(function(nome){
-      var vals = serie.map(function(p){ var w = (p.dados.wan || []).filter(function(x){ return x.n === nome; })[0]; return w && w.s === 1 ? w.l : null; });
-      var ultimos = vals.filter(function(x){ return x !== null; });
-      var med = ultimos.length ? Math.round(ultimos.reduce(function(a, b){ return a + b; }, 0) / ultimos.length) : null;
-      var pior = ultimos.length ? Math.max.apply(null, ultimos) : null;
-      var cor = med === null ? "" : (med > 80 ? "warn" : "good");
-      return '<div class="tv-gc"><div class="tv-gt"><b>' + esc(nome) + "</b><span>média " + monN(med) + " ms · pico " + monN(pior) + " ms</span></div>" +
-        tvGrafico(vals, cor) + "</div>";
-    }).join("") + "</div>" +
-    '<div class="tv-prob"><div class="tv-p ' + (quedas ? "warn" : "good") + '"><b>' + (quedas ? quedas + " minuto(s) com link fora" : "Nenhuma queda registrada") +
-      "</b><span>no período medido pela ponte</span></div></div>";
+    '<div class="tv-graf">' + (cards || '<div class="tv-sem">a ponte ainda não mandou leituras dos links</div>') +
+      (temWifi ? '<div class="tv-gc"><div class="tv-gt"><b>Aparelhos no Wi-Fi</b><span>agora ' + monN(wifi[wifi.length - 1]) +
+        " · pico " + monN(Math.max.apply(null, wifi.filter(function(x){ return x !== null; }))) + "</span></div>" + tvGrafico(wifi, "") + "</div>" : "") +
+    "</div>";
 }
 /* ---- tela 4: computadores ---- */
 function tvPcs(){
@@ -886,11 +927,16 @@ function tvConfig(){
     ".tv-bts{display:flex;gap:6px}.tv-bts button{font-size:.95rem;padding:4px 11px}" +
     /* telas novas */
     ".tv-fila{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}" +
+    ".tv-mini{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}" +
+    ".tv-m{flex:1 1 150px;padding:10px 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface);display:flex;justify-content:space-between;align-items:baseline;gap:10px}" +
+    ".tv-m span{font-size:.95rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.tv-m b{font-size:1.5rem;white-space:nowrap}" +
+    ".tv-m.good b{color:var(--good)}.tv-m.warn b{color:var(--warn)}.tv-m.crit b{color:var(--crit)}" +
+    ".tv-gr{margin-top:auto;padding-top:8px;font-size:1rem;color:var(--muted)}.tv-sem{padding:20px;color:var(--muted);font-size:1.1rem}" +
     ".tv-f{flex:1 1 130px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);display:flex;justify-content:space-between;align-items:baseline}" +
     ".tv-f b{font-size:1.2rem}.tv-f span{font-size:1.8rem;font-weight:700;color:var(--accent)}" +
-    ".tv-graf{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:18px}" +
-    ".tv-gc{padding:16px 20px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}" +
-    ".tv-gt{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}.tv-gt b{font-size:1.35rem}.tv-gt span{color:var(--muted);font-size:1.05rem}" +
+    ".tv-graf{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:18px;align-content:start;align-items:start}" +
+    ".tv-gc{padding:16px 20px;border:1px solid var(--line);border-radius:16px;background:var(--surface);display:flex;flex-direction:column}" +
+    ".tv-gt{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}.tv-gt span{text-align:right}.tv-gt b{font-size:1.35rem}.tv-gt span{color:var(--muted);font-size:1.05rem}" +
     ".tv-g{width:100%;height:min(30vh,280px);display:block}.tv-g polyline{fill:none;stroke:var(--muted);stroke-width:1.6;vector-effect:non-scaling-stroke}" +
     ".tv-g.good polyline{stroke:var(--good)}.tv-g.warn polyline{stroke:var(--warn)}" +
     ".tv-gf{width:100%;height:calc(100vh - 150px);border:0;border-radius:14px;background:var(--surface)}" +
