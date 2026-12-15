@@ -8,7 +8,9 @@
 //   - Ctrl+Espaço de qualquer lugar mostra / esconde a janela;
 //   - segurar Ctrl+Shift+Espaço grava a voz (solta = envia);
 //   - abre junto com o Windows (já escondido, só o ícone na bandeja);
-//   - notificação do Windows para lembretes.
+//   - notificação do Windows para lembretes;
+//   - lê as notificações que outros apps mostraram (WhatsApp), para o Pulse
+//     cobrar o que ficou sem resposta.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -16,6 +18,9 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+// lê as notificações que o Windows já mostrou (WhatsApp e outros) e manda para a página
+mod notificacoes;
 
 const ARG_OCULTO: &str = "--oculto";
 
@@ -151,6 +156,10 @@ fn main() {
                     let _ = w.set_focus();
                 }
             }
+            // vigia as notificações de outros apps; se o Windows não deixar,
+            // avisa a página e o resto do Pulse segue igual
+            notificacoes::vigia::comecar(h.clone());
+
             Ok(())
         })
         // fechar (Alt+F4) só esconde; para sair de vez, menu da bandeja
