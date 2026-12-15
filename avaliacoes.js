@@ -168,13 +168,72 @@ function avlPintarTratar(l){
     }).join("") + "</ul>";
   var o = $("avlObs"); if(o) o.focus();
 }
+/* ---------- a resposta por inteiro ----------
+   A lista mostrava só as notas, e o comentário quando havia. Mas o formulário
+   faz três perguntas, e quem lê a lista não sabe o que foi perguntado nem o que
+   o número quer dizer. Expandir mostra a avaliação como a pessoa a preencheu —
+   e diz com todas as letras quando ela não escreveu nada, em vez de omitir a
+   pergunta e deixar a dúvida. */
+var AVL_ROTULO = ["", "Muito ruim", "Ruim", "Regular", "Bom", "Ótimo"];
+var AVL_P1 = "De 0 a 10, quanto você recomendaria o atendimento da TI a um colega?";
+var AVL_P2 = "E com este chamado, como você ficou?";
+var AVL_P3 = "Quer contar alguma coisa? (opcional)";
+function avlRegua(nps){
+  var casas = "";
+  for(var i = 0; i <= 10; i++)
+    casas += '<i class="' + (i === nps ? "on " : "") + (i >= 9 ? "pro" : (i >= 7 ? "neu" : "det")) + '">' + i + "</i>";
+  return '<div class="avl-regua">' + casas + "</div>" +
+    '<div class="avl-regua-l"><span>0 = nada provável</span><span>10 = com certeza</span></div>';
+}
+function avlDemora(a){
+  var ini = a.enviado_em || a.pedido_em;
+  if(!ini || !a.respondido_em) return "";
+  var m = Math.round((new Date(a.respondido_em).getTime() - new Date(ini).getTime()) / 60000);
+  if(m < 0) return "";
+  if(m < 2) return "respondeu na hora";
+  if(m < 60) return "respondeu " + m + " min depois do pedido";
+  if(m < 1440) return "respondeu " + Math.floor(m / 60) + " h depois do pedido";
+  return "respondeu " + Math.floor(m / 1440) + " dia(s) depois do pedido";
+}
+function avlCanal(c){ return c === "bitrix" ? "chat do Bitrix" : (c || "—"); }
+function avlDetalhe(a){
+  var fic = function(r, v){ return '<div class="avl-d"><span>' + r + "</span><b>" + v + "</b></div>"; };
+  var demora = avlDemora(a);
+  return '<div class="avl-exp">' +
+    '<div class="avl-p">' + AVL_P1 + "</div>" +
+    (a.nps === null || a.nps === undefined ? '<div class="avl-nao">não respondeu esta</div>'
+      : avlRegua(a.nps) + '<div class="avl-r">' + a.nps + " de 10 — " +
+        (a.nps >= 9 ? "promotor" : (a.nps >= 7 ? "neutro" : "detrator")) + "</div>") +
+    '<div class="avl-p">' + AVL_P2 + "</div>" +
+    (a.nota ? '<div class="avl-r">' + a.nota + " de 5 — " + AVL_ROTULO[a.nota] + "</div>"
+      : '<div class="avl-nao">não respondeu esta</div>') +
+    '<div class="avl-p">' + AVL_P3 + "</div>" +
+    (a.comentario ? '<div class="avl-coment">“' + esc(a.comentario) + "”</div>"
+      : '<div class="avl-nao">deixou em branco</div>') +
+    '<div class="avl-ficha">' +
+      fic("Categoria", esc(a.categoria || "—")) +
+      fic("Técnico", esc(avlTecnico(a))) +
+      fic("Solicitante", esc(a.solicitante_nome || "—")) +
+      fic("Pedido em", esc(avlDataHora(a.enviado_em || a.pedido_em))) +
+      fic("Respondido em", esc(avlDataHora(a.respondido_em))) +
+      (demora ? fic("Demora", demora) : "") +
+      fic("Canal", esc(avlCanal(a.canal))) +
+    "</div></div>";
+}
 function avlPintarRespostas(l){
   var r = l.filter(function(a){ return a.respondido_em; }).sort(function(a, b){ return a.respondido_em < b.respondido_em ? 1 : -1; }).slice(0, 30);
+  var comTexto = r.filter(function(a){ return a.comentario; }).length;
   $("avlResp").innerHTML = !r.length ? '<div class="vazio-mini">Nenhuma resposta no período.</div>'
-    : '<ul class="avl-lista">' + r.map(function(a){
-      return "<li><div class=\"avl-topo\"><span>" + avlLinhaChamado(a) + "</span><span>" + avlNotas(a) + "</span></div>" +
+    : (r.length > 1 ? '<div class="hint" style="margin:0 0 8px">Clique numa resposta para ver o que a pessoa respondeu. ' +
+        (comTexto ? comTexto + " de " + r.length + " escreveram um comentário." : "Nenhuma escreveu comentário: todas responderam só as notas.") + "</div>" : "") +
+      '<ul class="avl-lista' + (AVL.aberta ? " solta" : "") + '">' + r.map(function(a){
+      var aberta = String(AVL.aberta) === String(a.id);
+      return '<li class="avl-ex' + (aberta ? " aberta" : "") + '" data-avl-expandir="' + a.id + '" role="button" tabindex="0" aria-expanded="' + aberta + '">' +
+        "<div class=\"avl-topo\"><span>" + avlLinhaChamado(a) + "</span><span>" + avlNotas(a) +
+        '<i class="avl-seta">' + (aberta ? "▾" : "▸") + "</i></span></div>" +
         '<div class="hint" style="margin:2px 0 0">' + esc(a.solicitante_nome || "") + (a.solicitante_nome ? " · " : "") + "técnico: " + esc(avlTecnico(a)) + " · " + esc(avlDataHora(a.respondido_em)) + "</div>" +
-        (a.comentario ? '<div class="avl-coment">“' + esc(a.comentario) + "”</div>" : "") + "</li>";
+        (aberta ? avlDetalhe(a)
+          : (a.comentario ? '<div class="avl-coment avl-corta">“' + esc(a.comentario) + "”</div>" : "")) + "</li>";
     }).join("") + "</ul>";
 }
 /* pedidos que o Bitrix recusou, e sem resposta há 3 dias ou mais */
@@ -333,6 +392,24 @@ function avlCsv(){
   $("avlVerTratados").addEventListener("change", function(){ AVL.verTratados = this.checked; avlPintar(); });
 
   var confirmaTodos = false;
+  /* a linha toda abre, mas o link do chamado continua levando ao chamado */
+  var expandir = function(t){
+    var li = t.closest ? t.closest("[data-avl-expandir]") : null;
+    if(!li) return false;
+    var id = li.getAttribute("data-avl-expandir");
+    AVL.aberta = String(AVL.aberta) === String(id) ? null : id;
+    avlPintar();
+    if(AVL.aberta){
+      var novo = document.querySelector('[data-avl-expandir="' + id + '"]');
+      if(novo){ novo.focus(); if(novo.scrollIntoView) novo.scrollIntoView({block: "nearest"}); }
+    }
+    return true;
+  };
+  s.addEventListener("keydown", function(e){
+    if(e.key !== "Enter" && e.key !== " ") return;
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-avl-expandir")){ e.preventDefault(); expandir(t); }
+  });
   s.addEventListener("click", function(e){
     var t = e.target; if(!t.getAttribute) return;
     var v;
@@ -343,6 +420,7 @@ function avlCsv(){
     }
     if((v = t.getAttribute("data-avl-tratar"))){ AVL.abertoTratar = v; avlPintar(); }
     if(t.getAttribute("data-avl-cancelar")){ AVL.abertoTratar = null; avlPintar(); }
+    expandir(t);
     if((v = t.getAttribute("data-avl-salvar"))){
       var obs = ($("avlObs") || {}).value || "";
       if(!obs.trim()){ toast("Diga o que foi feito."); return; }
@@ -394,10 +472,25 @@ function avlCsv(){
     ".avl-t{width:100%;border-collapse:collapse;font-size:.84rem}.avl-t th,.avl-t td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left}" +
     ".avl-t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}" +
     ".avl-lista{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:8px;max-height:520px;overflow:auto}" +
+    ".avl-lista.solta{max-height:none;overflow:visible}" +
     ".avl-lista>li{padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:.85rem}" +
     ".avl-topo{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.avl-topo a{color:inherit}" +
     ".avl-chip{display:inline-block;padding:1px 7px;border:1px solid currentColor;border-radius:999px;font-size:.72rem;font-weight:700;margin-left:4px;white-space:nowrap}" +
     ".avl-coment{margin-top:6px;white-space:pre-wrap}.avl-tratado{margin-top:6px;font-size:.8rem;color:var(--good)}" +
+    ".avl-ex{cursor:pointer}.avl-ex:hover{border-color:var(--accent)}.avl-ex:focus-visible{outline:2px solid var(--accent);outline-offset:2px}" +
+    ".avl-ex.aberta{border-color:var(--accent);background:var(--surface-2)}" +
+    ".avl-seta{font-style:normal;color:var(--muted);margin-left:7px}" +
+    ".avl-corta{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}" +
+    ".avl-exp{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);cursor:default}" +
+    ".avl-p{font-size:.78rem;color:var(--muted);margin:10px 0 4px}.avl-p:first-child{margin-top:0}" +
+    ".avl-r{font-size:.95rem;font-weight:700}.avl-nao{font-size:.85rem;color:var(--muted);font-style:italic}" +
+    ".avl-regua{display:flex;gap:3px;margin:2px 0 5px;flex-wrap:wrap}" +
+    ".avl-regua i{flex:1 1 24px;min-width:24px;text-align:center;font-style:normal;font-size:.76rem;padding:3px 0;border-radius:5px;border:1px solid var(--line);color:var(--muted)}" +
+    ".avl-regua i.on{font-weight:700;color:var(--bg)}.avl-regua i.on.pro{background:var(--good);border-color:var(--good)}" +
+    ".avl-regua i.on.neu{background:var(--warn);border-color:var(--warn)}.avl-regua i.on.det{background:var(--crit);border-color:var(--crit)}" +
+    ".avl-regua-l{display:flex;justify-content:space-between;font-size:.7rem;color:var(--muted);margin-bottom:2px}" +
+    ".avl-ficha{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 14px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}" +
+    ".avl-d span{display:block;font-size:.68rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.avl-d b{font-size:.84rem;font-weight:600}" +
     ".avl-form{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.avl-form input{flex:1 1 220px}" +
     ".avl-link{display:flex;gap:6px;margin-top:6px}.avl-link:empty{display:none}.avl-link input{flex:1;font-size:.78rem}" +
     "#avlPend h4{margin:0 0 8px;font-size:.86rem}";
