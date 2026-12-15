@@ -470,8 +470,12 @@ function monTV(liga){
   if(liga){
     MON.tvAtual = 0; MON.tvPausado = false;
     monPintarTV(); tvAndar(true);
+    /* numa TV não há mouse para o hover: mostra os controles por uns segundos ao abrir */
+    $("monTV").classList.add("tv-mostra");
+    setTimeout(function(){ var e = $("monTV"); if(e) e.classList.remove("tv-mostra"); }, 6000);
     if(!MON.estado) monCarregar();
-    if(!MON.serie) monCarregarSerie(12);
+    if(tvEscolhidas().indexOf("internet") >= 0 && !MON.serie) monCarregarSerie(12);
+    if(tvEscolhidas().indexOf("pcs") >= 0 && !MON.pcs) monCarregarPcs();
   } else {
     tvParar();
     if(document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
@@ -637,6 +641,7 @@ function monPintarTV(){
   }
   var ctl = $("tvCtl");
   if(ctl) ctl.innerHTML =
+    '<div class="tv-qual">' + esc((t || {}).nome || "") + (l.length > 1 ? ' <i>' + (MON.tvAtual + 1) + "/" + l.length + "</i>" : " <i>só esta tela</i>") + "</div>" +
     '<div class="tv-pontos">' + l.map(function(x, i){
       return '<button type="button" class="tv-ponto' + (i === MON.tvAtual ? " on" : "") + '" data-tv-ir="' + i + '" title="' + esc((tvTelaDe(x) || {}).nome || x) + '"></button>'; }).join("") + "</div>" +
     '<div class="tv-barra"><i id="tvProg"></i></div>' +
@@ -868,11 +873,13 @@ function tvConfig(){
     ".tv-p span{color:var(--muted);font-size:1.05rem}.tv-p.crit{border-left-color:var(--crit)}.tv-p.crit b{color:var(--crit)}.tv-p.warn{border-left-color:var(--warn)}.tv-p.good{border-left-color:var(--good)}.tv-p.good b{color:var(--good)}" +
     ".mon-tv-sair{position:fixed;right:18px;bottom:14px;opacity:.35}.mon-tv-sair:hover{opacity:1}" +
     /* barra de controle do rodízio: discreta, para não roubar a tela da parede */
-    ".tv-ctl{position:fixed;left:0;right:0;bottom:0;z-index:2;display:flex;align-items:center;gap:14px;padding:10px 20px;background:linear-gradient(transparent,rgba(0,0,0,.35));opacity:.25;transition:opacity .2s}" +
+    ".tv-ctl{position:fixed;left:0;right:0;bottom:0;z-index:2;display:flex;align-items:center;gap:14px;padding:10px 20px;background:linear-gradient(transparent,rgba(0,0,0,.45));opacity:.55;transition:opacity .25s}" +
+    "#monTV.tv-mostra .tv-ctl{opacity:1}" +
+    ".tv-qual{font-size:1rem;font-weight:700;white-space:nowrap}.tv-qual i{font-style:normal;font-weight:600;color:var(--muted);margin-left:6px}" +
     "#monTVcorpo{min-height:calc(100vh - 56px);padding-bottom:56px;display:flex;flex-direction:column}" +   /* numa TV, o conteúdo ocupa a altura toda em vez de ficar amontoado em cima */
     "#monTVcorpo>.tv-prob,#monTVcorpo>.tv-graf{flex:1}" +
     "html.mon-tv .mon-modal{z-index:95}" +   /* a janela de telas precisa ficar ACIMA do modo TV (que é z-index 90) */
-    ".tv-ctl:hover{opacity:1}#monTV:hover .tv-ctl{opacity:.75}" +
+    ".tv-ctl:hover{opacity:1}#monTV:hover .tv-ctl{opacity:1}" +
     ".tv-pontos{display:flex;gap:7px}.tv-ponto{width:11px;height:11px;border-radius:50%;border:1px solid var(--muted);background:transparent;padding:0;cursor:pointer}" +
     ".tv-ponto.on{background:var(--accent);border-color:var(--accent)}" +
     ".tv-barra{flex:1;height:3px;border-radius:2px;background:var(--surface-2);overflow:hidden}.tv-barra i{display:block;height:100%;width:0;background:var(--accent);transition:width 1s linear}" +
