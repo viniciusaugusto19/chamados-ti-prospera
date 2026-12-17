@@ -223,9 +223,33 @@ function arquivosDoCampo(v){
   }).filter(Boolean);
 }
 
+/* ---------------- período da carga ----------------
+   O padrão é "recentes": os 300 últimos, que cobrem uns três meses e deixam o
+   painel abrir rápido. O ano inteiro são ~1.300 chamados em 26 chamadas ao
+   Bitrix (uns 25 s): isso só acontece quando alguém pede, e nunca na abertura.
+
+   O filtro vai no SERVIDOR (>=createdTime), não aqui: trazer tudo para filtrar
+   depois gastaria o mesmo tempo de rede e ainda encheria a memória à toa. */
+var PERIODOS = {
+  recentes: {rotulo: "Recentes (300)", desde: null, teto: 300},
+  ano: {rotulo: "Este ano", desde: function(){ return anoLocal() + "-01-01"; }, teto: 4000},
+  ano_passado: {rotulo: "Ano passado", desde: function(){ return (anoLocal() - 1) + "-01-01"; },
+                ate: function(){ return anoLocal() + "-01-01"; }, teto: 4000},
+  doze: {rotulo: "Últimos 12 meses", desde: function(){
+    var d = new Date(Date.now() - 3 * 3600000); d.setUTCFullYear(d.getUTCFullYear() - 1);
+    return d.toISOString().slice(0, 10); }, teto: 4000},
+  tudo: {rotulo: "Tudo", desde: null, teto: 6000}
+};
+function anoLocal(){ return Number(new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 4)); }
+function periodoAtual(){ return PERIODOS[load(K.periodo, "recentes")] ? load(K.periodo, "recentes") : "recentes"; }
+function periodoRotulo(){ return PERIODOS[periodoAtual()].rotulo; }
+/* "2026-01-01" → o começo desse dia em São Paulo, do jeito que o Bitrix entende */
+function limiteIso(dia){ return dia + "T00:00:00-03:00"; }
+
 function carregarChamados(){
   var st = $("statusCarga");
   if(!load(K.wh, "")){ st.textContent = "Sem webhook. Conecte na aba Bitrix."; return; }
+  var per = PERIODOS[periodoAtual()], chavePer = periodoAtual();
   st.textContent = "Carregando...";
   var todos = [], campos = B.campo;
   var selecao = ["id","title","stageId","createdTime","createdBy","updatedTime",
@@ -233,16 +257,18 @@ function carregarChamados(){
                  campos.categoria, campos.subcategoria, campos.prioridade, campos.detalhes,
                  campos.empresa, campos.solicitante, campos.externo,
                  campos.primeiroAtend, campos.equipamento, campos.resolucao];
+  var filtroPeriodo = {};
+  if(per.desde) filtroPeriodo[">=createdTime"] = limiteIso(per.desde());
+  if(per.ate) filtroPeriodo["<createdTime"] = limiteIso(per.ate());
   function pagina(start){
-    return bitrixCall("crm.item.list", {
-      entityTypeId: B.tipo,
-      order: {id: "DESC"},
-      start: start,
-      select: selecao
-    }).then(function(j){
+    var p = {entityTypeId: B.tipo, order: {id: "DESC"}, start: start, select: selecao};
+    if(per.desde || per.ate) p.filter = filtroPeriodo;
+    return bitrixCall("crm.item.list", p).then(function(j){
       var itens = (j.result && j.result.items) ? j.result.items : [];
       todos = todos.concat(itens);
-      if(j.next && todos.length < 300) return pagina(j.next);
+      /* carga longa sem sinal de vida parece travamento: a linha de status conta */
+      if(todos.length > 300) st.textContent = "Carregando " + periodoRotulo().toLowerCase() + "… " + todos.length + " chamados";
+      if(j.next && todos.length < per.teto) return pagina(j.next);
     });
   }
   /* o processo costuma ter mais chamados do que os 300 mais recentes. Um
@@ -251,6 +277,8 @@ function carregarChamados(){
      Se o portal recusar o filtro, segue com os 300 e avisa na linha de status. */
   var antigosAbertos = 0, antigosFalhou = false;
   function maisAntigosAbertos(){
+    /* num período declarado, trazer abertos de fora dele misturaria as contas */
+    if(chavePer !== "recentes") return Promise.resolve();
     if(todos.length < 300) return Promise.resolve();
     var menor = Math.min.apply(null, todos.map(function(it){ return Number(it.id); }));
     if(!isFinite(menor)) return Promise.resolve();
