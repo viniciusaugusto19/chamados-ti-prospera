@@ -140,9 +140,17 @@
   <div class="card" style="padding:13px 16px">
     <div style="display:flex;gap:11px;align-items:center;flex-wrap:wrap">
       <button class="primary" id="btnCarregar" type="button">Carregar do Bitrix</button>
+      <select id="fltPeriodo" title="Quanto do histórico trazer do Bitrix" style="width:auto">
+        <option value="recentes">Recentes (300)</option>
+        <option value="ano">Este ano</option>
+        <option value="ano_passado">Ano passado</option>
+        <option value="doze">Últimos 12 meses</option>
+        <option value="tudo">Tudo</option>
+      </select>
       <label style="display:flex;align-items:center;gap:7px;font-weight:500;margin:0">
         <input type="checkbox" id="chkConcluidos" style="width:auto"> mostrar concluídos
       </label>
+      <button class="ghost" id="btnCsv" type="button" title="Baixar o que está na tela, com os filtros aplicados">Exportar CSV</button>
       <span class="hint" id="statusCarga" style="margin-top:0">Conecte o Bitrix para puxar os chamados reais.</span>
     </div>
     <div class="linha-vigia">
@@ -192,6 +200,18 @@
       <span style="flex:1"></span>
       <button class="ghost" id="dashAgora" type="button">Atualizar agora</button>
       <button class="ghost" id="dashPausar" type="button">Pausar</button>
+    </div>
+
+    <!-- só aparece quando a carga traz mais que os recentes: é a leitura do histórico -->
+    <div class="card" id="blocoHistorico" hidden>
+      <h3>No período carregado <span class="hint" id="histPeriodo" style="margin:0;font-weight:400"></span></h3>
+      <div class="kpis" id="histKpis"></div>
+      <div class="hist-grid">
+        <div class="bloco"><h3>Abertos por mês</h3><div id="histMeses"></div></div>
+        <div class="bloco"><h3>Por categoria</h3><div id="histCategorias"></div></div>
+        <div class="bloco"><h3>Por responsável</h3><div id="histPessoas"></div></div>
+      </div>
+      <p class="hint" id="histNota" style="margin:10px 0 0"></p>
     </div>
 
     <div class="dash-grid">
