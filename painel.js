@@ -147,9 +147,17 @@ function visiveis(){
     return passaFiltros(c);
   });
 }
+var relogioBusca = null;
+function renderPainelDepois(){
+  clearTimeout(relogioBusca);
+  relogioBusca = setTimeout(function(){ verTodas = false; renderPainel(); }, 180);
+}
 Object.keys(FILTROS).concat(["fltBusca","fltSituacao"]).forEach(function(id){
   var el = $(id);
-  if(el) el.addEventListener(el.tagName === "INPUT" ? "input" : "change", renderPainel);
+  if(!el) return;
+  /* digitar redesenha depois da pausa; escolher numa lista redesenha na hora */
+  if(el.tagName === "INPUT") el.addEventListener("input", renderPainelDepois);
+  else el.addEventListener("change", function(){ verTodas = false; renderPainel(); });
 });
 if($("fltLimpar")) $("fltLimpar").addEventListener("click", function(){
   Object.keys(FILTROS).forEach(function(id){ if($(id)) $(id).value = ""; });
@@ -213,6 +221,12 @@ Array.prototype.forEach.call(document.querySelectorAll(".subtabs button"), funct
   });
 });
 
+/* Desenhar mil e tantas linhas de uma vez trava a digitação na busca, que
+   redesenha a cada tecla. A tabela mostra um pedaço e diz o tamanho real;
+   quem quiser a lista inteira pede, e aí espera. Filtro e busca continuam
+   valendo sobre TODOS os chamados carregados, não só sobre o pedaço. */
+var LINHAS_MAX = 300;
+var verTodas = false;
 function renderPainel(){
   montarFiltros();
   var lista = visiveis();
@@ -223,7 +237,9 @@ function renderPainel(){
     var pa = sa.limite ? sa.gasto/sa.limite : 0, pb = sb.limite ? sb.gasto/sb.limite : 0;
     return pb - pa;
   });
-  lista.forEach(function(c){
+  var cortou = !verTodas && lista.length > LINHAS_MAX;
+  var mostrar = cortou ? lista.slice(0, LINHAS_MAX) : lista;
+  mostrar.forEach(function(c){
     var s = situacao(c);
     var link = c.origem === "bitrix"
       ? '<a href="' + B.portal + '/crm/type/' + B.tipo + '/details/' + encodeURIComponent(c.id) + '/" target="_blank" rel="noopener" class="mini">abrir</a>'
@@ -251,12 +267,71 @@ function renderPainel(){
   if(typeof renderKanban === "function") renderKanban();
 
   var f = filtroAtivo();
-  if($("fltResumo")) $("fltResumo").textContent = f
-    ? lista.length + " de " + chamados.length + " chamados, com " +
-      (f > 1 ? f + " filtros ativos." : "1 filtro ativo.")
-    : "Sem filtro: mostrando tudo que foi carregado.";
+  if($("fltResumo")){
+    var txt = f
+      ? lista.length + " de " + chamados.length + " chamados, com " + (f > 1 ? f + " filtros ativos." : "1 filtro ativo.")
+      : chamados.length + " chamados carregados" + (typeof periodoRotulo === "function" ? " (" + periodoRotulo().toLowerCase() + ")" : "") + ".";
+    $("fltResumo").innerHTML = esc(txt) + (cortou
+      ? ' <b>Mostrando as ' + LINHAS_MAX + ' primeiras</b> — ' +
+        '<button class="mini" type="button" id="btnTodasLinhas">mostrar todas as ' + lista.length + '</button>'
+      : (verTodas && lista.length > LINHAS_MAX ? ' <button class="mini" type="button" id="btnMenosLinhas">voltar a mostrar ' + LINHAS_MAX + '</button>' : ""));
+    var bt = $("btnTodasLinhas"), bm = $("btnMenosLinhas");
+    if(bt) bt.addEventListener("click", function(){ verTodas = true; renderPainel(); });
+    if(bm) bm.addEventListener("click", function(){ verTodas = false; renderPainel(); });
+  }
 
   /* o dashboard lê a mesma lista filtrada, então é redesenhado junto */
   if(typeof renderDash === "function") renderDash();
   aposPainel.forEach(function(f){ f(); });
+}
+
+/* ---------------- exportar o que está na tela ----------------
+   Exporta a lista FILTRADA, não os 300 que a tabela desenha: o corte de linhas
+   é só para a tela não engasgar, e levaria a planilha a mentir sobre o total.
+   Separador ';' e BOM porque o Excel em português abre assim sem perguntar nada. */
+function csvCampo(v){
+  var t = String(v === null || v === undefined ? "" : v).replace(/\r?\n/g, " ").replace(/"/g, '""');
+  return '"' + t + '"';
+}
+function exportarCsv(){
+  var lista = visiveis();
+  if(!lista.length){ alert("Não há chamados para exportar com esses filtros."); return; }
+  var col = [
+    ["Chamado", function(c){ return c.id; }],
+    ["Título", function(c){ return c.titulo; }],
+    ["Empresa", function(c){ return c.empresa; }],
+    ["Solicitante", function(c){ return c.solicitante; }],
+    ["Categoria", function(c){ return c.categoria; }],
+    ["Subcategoria", function(c){ return c.subcategoria; }],
+    ["Prioridade", function(c){ return rotuloCurto(c.prioridade); }],
+    ["Etapa", function(c){ return c.etapa; }],
+    ["Responsável", function(c){ return labelUsuario(c.responsavelId); }],
+    ["Aberto em", function(c){ return dataHora(c.aberto); }],
+    ["Horas úteis", function(c){ return situacao(c).gasto.toFixed(1).replace(".", ","); }],
+    ["Prazo (h)", function(c){ var l = situacao(c).limite; return l ? l : ""; }],
+    ["Situação", function(c){ return situacao(c).txt; }],
+    ["Equipamento", function(c){ return c.equipamento; }],
+    ["Resolução", function(c){ return c.resolucao; }]
+  ];
+  var linhas = [col.map(function(x){ return csvCampo(x[0]); }).join(";")];
+  lista.forEach(function(c){ linhas.push(col.map(function(x){ return csvCampo(x[1](c)); }).join(";")); });
+  var hoje = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+  var nome = "chamados " + (typeof periodoRotulo === "function" ? periodoRotulo().toLowerCase().replace(/[()]/g, "").trim() : "painel") + " " + hoje + ".csv";
+  var blob = new Blob(["\ufeff" + linhas.join("\r\n")], {type: "text/csv;charset=utf-8"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = nome.replace(/\s+/g, " ");
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+if($("btnCsv")) $("btnCsv").addEventListener("click", exportarCsv);
+
+/* trocar o período recarrega do Bitrix: é outra consulta, não outro filtro */
+if($("fltPeriodo")){
+  $("fltPeriodo").value = typeof periodoAtual === "function" ? periodoAtual() : "recentes";
+  $("fltPeriodo").addEventListener("change", function(){
+    save(K.periodo, this.value);
+    verTodas = false;
+    if(load(K.wh, "")) carregarChamados();
+  });
 }
