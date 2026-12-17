@@ -4,7 +4,7 @@ var K = {fila:"ctip.fila", chamados:"ctip.chamados", wh:"ctip.wh", tema:"ctip.te
          jornada:"ctip.jornada", enums:"ctip.enums", usuarios:"ctip.usuarios",
          campos:"ctip.campos", ultimoId:"ctip.ultimoId", novos:"ctip.novos",
          vigiar:"ctip.vigiar", eu:"ctip.eu", lote:"ctip.lote",
-         prazos:"ctip.prazos", cronos:"ctip.cronos"};
+         prazos:"ctip.prazos", cronos:"ctip.cronos", periodo:"ctip.periodo"};
 function load(k, fb){ try{ var v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; }catch(e){ return fb; } }
 function save(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){ toast("Não consegui salvar neste navegador."); } }
 
