@@ -877,6 +877,28 @@ function cfgAvisos(){
 }
 function salvarCfg(c){ guardar(AV.cfg, c); }
 var VIG = {agenda: null, agendaEm: 0, teamsEm: 0, emailEm: 0, chamadosEm: 0};
+/* v70: as fontes da Microsoft falhavam em silêncio. A chamada ao Graph caía num
+   handler vazio e a pessoa ficava esperando um aviso que nunca vinha — foi
+   exatamente isso que aconteceu de 15 a 21/12/2026: o WhatsApp avisou 49 vezes e
+   agenda, Teams e e-mail, nenhuma. O leitor de notificações já contava o que
+   acontecia com ele; estas passam a contar também. Fica em memória de propósito:
+   é estado de agora, não vale guardar entre reinícios. */
+var VIG_EST = {};
+function fonteOk(f){
+  var e = VIG_EST[f];
+  VIG_EST[f] = {ok: true, em: Date.now()};
+  if(e && !e.ok) falaSistema(f.charAt(0).toUpperCase() + f.slice(1) + ": voltou a responder.");
+}
+function fonteFalhou(f, err){
+  var msg = String((err && (err.message || err.errorCode)) || err || "erro desconhecido").slice(0, 160);
+  var e = VIG_EST[f];
+  /* uma queixa por erro, não uma por ciclo: repetir a mesma reclamação de minuto
+     em minuto é o jeito mais rápido de a pessoa parar de ler os avisos */
+  var repetido = e && !e.ok && e.msg === msg;
+  VIG_EST[f] = {ok: false, em: Date.now(), msg: msg};
+  if(repetido) return;
+  falaSistema("Não consegui ler " + f + ": " + msg + ". Os avisos dessa fonte ficam parados até destravar.", true);
+}
 /* fonte (o que se liga no painel) → tipo do aviso que ela gera (o que decide a voz) */
 var AV_TIPO = {reuniao: "reuniao", teams: "teams", chamados: "chamado", email: "email", zap: "zap"};
 
@@ -930,6 +952,7 @@ function olharAgenda(c){
 }
 function olharTeams(c){
   FERR.teams_conversas({max: 15}).then(function(r){
+    fonteOk("o Teams");
     (r.conversas || []).forEach(function(x){
       if(!x.ultima_de || x.ultima_de === "você" || !x.quando) return;
       var min = minutosDesde(x.quando);
@@ -939,10 +962,11 @@ function olharTeams(c){
         titulo: "Teams esperando há " + horasMin(min),
         texto: x.ultima_de + ": " + String(x.ultima || "").slice(0, 140)});
     });
-  }, function(){ /* Microsoft fora: tenta de novo no próximo ciclo */ });
+  }, function(e){ fonteFalhou("o Teams", e); });
 }
 function olharEmail(c){
   FERR.emails_buscar({so_nao_lidos: true, max: 15}).then(function(r){
+    fonteOk("o e-mail");
     (r.emails || []).forEach(function(m){
       var min = minutosDesde(m.recebido);
       if(min === null || min < c.emailHoras * 60 || min > 7 * 1440) return;
@@ -951,7 +975,7 @@ function olharEmail(c){
         titulo: "E-mail parado há " + horasMin(min),
         texto: (m.de || "") + " · " + String(m.assunto || "(sem assunto)").slice(0, 120)});
     });
-  }, function(){});
+  }, function(e){ fonteFalhou("o e-mail", e); });
 }
 /* ---- notificações do Windows (só no app, não no navegador) ----
    O app lê o que o Windows JÁ mostrou na tela e manda a lista para cá. O Pulse
@@ -1007,7 +1031,8 @@ function vigiar(){
   var c = cfgAvisos(), agora = Date.now();
   if(msConta && c.reuniao && agora - VIG.agendaEm > 600000){
     VIG.agendaEm = agora;
-    FERR.agenda({}).then(function(r){ VIG.agenda = r.compromissos || []; }, function(){});
+    FERR.agenda({}).then(function(r){ VIG.agenda = r.compromissos || []; fonteOk("a agenda"); },
+                         function(e){ fonteFalhou("a agenda", e); });
   }
   if(c.reuniao) olharAgenda(c);
   if(msConta && c.teams && agora - VIG.teamsEm > 180000){ VIG.teamsEm = agora; olharTeams(c); }
@@ -1076,7 +1101,24 @@ function desenharAvisosCfg(){
     '<div class="avl">reunião: <input type="number" data-av="minutos" min="1" max="60" value="' + c.minutos + '" style="width:58px"> min antes</div>' +
     '<div class="avl">Teams: parado há <input type="number" data-av="teamsMin" min="5" max="480" value="' + c.teamsMin + '" style="width:58px"> min</div>' +
     '<div class="avl">e-mail: parado há <input type="number" data-av="emailHoras" min="1" max="72" value="' + c.emailHoras + '" style="width:58px"> h</div>' +
-    (TAURI ? '<div class="avl">WhatsApp: não aberto há <input type="number" data-av="zapMin" min="5" max="240" value="' + c.zapMin + '" style="width:58px"> min</div>' : "");
+    (TAURI ? '<div class="avl">WhatsApp: não aberto há <input type="number" data-av="zapMin" min="5" max="240" value="' + c.zapMin + '" style="width:58px"> min</div>' : "") +
+    estadoFontes();
+}
+/* Sem isto, uma fonte quebrada é indistinguível de uma fonte sem nada a dizer:
+   nos dois casos não chega aviso nenhum. Aqui dá para ver qual é qual. */
+function estadoFontes(){
+  var fora = !msConta
+    ? '<div class="avh">Conta Microsoft desconectada — reunião, Teams e e-mail não estão sendo checados. Use o botão Microsoft no topo.</div>'
+    : "";
+  var linhas = [["a agenda", "Agenda"], ["o Teams", "Teams"], ["o e-mail", "E-mail"]].map(function(f){
+    var e = VIG_EST[f[0]];
+    if(!e) return '<div class="avl">' + f[1] + ": ainda não li</div>";
+    var hm = new Date(e.em - 3 * 3600000).toISOString().slice(11, 16);
+    return '<div class="avl">' + f[1] + ": " + (e.ok ? "ok às " + hm : "falhou às " + hm + " — " + esc(e.msg)) + "</div>";
+  }).join("");
+  return '<div class="avt" style="margin-top:12px">Última leitura</div>' + fora + linhas +
+    (TAURI ? '<div class="avl">Notificações do Windows: ' +
+      (Object.keys(carregar("pulse.zapEstado", {}) || {}).join(", ") || "ainda não li") + "</div>" : "");
 }
 
 /* ---------------- app do Windows: atalhos ---------------- */
