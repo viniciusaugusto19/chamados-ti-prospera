@@ -523,6 +523,16 @@ function acharVoz(){
   if($("painelVoz") && !$("painelVoz").hidden) desenharPainelVoz();
 }
 if(window.speechSynthesis){ acharVoz(); speechSynthesis.onvoiceschanged = acharVoz; }
+/* o módulo da voz neural é ESM e carrega depois deste arquivo; o ouvinte cobre
+   as duas ordens possíveis sem precisar saber qual aconteceu */
+function ligarVozNeural(){
+  if(!window.vozNeural) return;
+  window.vozNeural.aoMudar = function(){
+    if($("painelVoz") && !$("painelVoz").hidden) desenharPainelVoz();
+  };
+}
+window.addEventListener("voz-neural-carregada", ligarVozNeural);
+ligarVozNeural();
 function velocidade(){ var n = Number(carregar(VOZ.vel, 1)); return n >= 0.7 && n <= 1.6 ? n : 1; }
 function tom(){ var n = Number(carregar(VOZ.tom, 0)); return n >= -20 && n <= 20 ? n : 0; }
 var falaN = 0;   /* cada fala nova (ou calar) invalida a anterior que ainda está sendo gerada */
@@ -540,9 +550,29 @@ function dizerNavegador(t, voz){
   speechSynthesis.speak(u);
 }
 /* voz: objeto do navegador, {id} de voz neural, ou nada (a escolhida) */
+/* v70: voz neural offline (voz-neural.js). Vem antes da Azure porque não gasta
+   cota nenhuma; se falhar, cai na voz do navegador igual às outras. */
+function vozNeuralEscolhida(voz){
+  if(voz) return !!voz.neural;
+  return String(carregar(VOZ.nome, "") || "") === "neural";
+}
+function dizerNeural(t, n){
+  if(!window.vozNeural){ dizerNavegador(t); return; }
+  window.vozNeural.falar(textoFala(t)).then(function(blob){
+    if(n !== falaN) return;                        /* calou ou veio outra fala enquanto gerava */
+    audioAtual = new Audio(URL.createObjectURL(blob));
+    /* o modelo fala num ritmo só; a velocidade é dada na reprodução */
+    audioAtual.playbackRate = velocidade();
+    audioAtual.play().catch(function(){ if(n === falaN) dizerNavegador(t); });
+  }, function(){
+    if($("painelVoz") && !$("painelVoz").hidden) desenharPainelVoz();
+    if(n === falaN) dizerNavegador(t);
+  });
+}
 function dizer(t, voz){
   calar();
   var n = falaN;
+  if(vozNeuralEscolhida(voz)){ dizerNeural(t, n); return; }
   var az = voz ? (voz.id ? voz : null) : vozAzEscolhida();
   if(!az){ dizerNavegador(t, voz); return; }
   pedir({acao: "falar", texto: textoFala(t), voz: az.id, velocidade: velocidade(), tom: tom()}).then(function(r){
@@ -577,6 +607,35 @@ function linhaVoz(sel, chave, nome, tipo, corTipo, ouvir){
     esc(nome) + ' <span style="font-size:10.5px;color:' + corTipo + '">' + tipo + '</span></label>' +
     '<button class="bt" type="button" data-ouvir="' + esc(ouvir) + '" title="Ouvir esta voz" style="padding:3px 8px">▶</button></div>';
 }
+/* A voz neural é a única da lista que precisa ser baixada, então a linha dela
+   não é só um rádio: mostra o estado e o que fazer a seguir. */
+function blocoVozNeural(){
+  var VN = window.vozNeural;
+  var tit = '<div style="font-size:11px;color:var(--muted);margin:8px 0 4px">VOZ NEURAL · offline, sem limite</div>';
+  if(!VN) return tit + '<div style="font-size:11.5px;color:var(--muted);margin:0 6px">Não disponível neste navegador.</div>';
+  var sel = String(carregar(VOZ.nome, "") || "") === "neural";
+  if(VN.estado === "baixando" || VN.estado === "abrindo"){
+    var baixando = VN.estado === "baixando";
+    return tit + '<div style="margin:0 6px"><div style="font-size:12px">' +
+      (baixando ? "Baixando " + esc(VN.nome) + " · " + VN.pct + "%" : "Preparando " + esc(VN.nome) + "…") + "</div>" +
+      '<div style="height:4px;border-radius:3px;background:var(--line);margin-top:4px"><div style="height:4px;border-radius:3px;width:' +
+      (baixando ? VN.pct : 100) + '%;background:var(--accent)"></div></div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-top:3px">' +
+      (baixando ? "São " + VN.mb + " MB, uma vez só. Pode fechar o painel." : "") + "</div></div>";
+  }
+  if(VN.estado === "erro"){
+    return tit + '<div style="font-size:11.5px;color:var(--warn);margin:0 6px">Não consegui preparar a voz: ' + esc(VN.erro) + "</div>" +
+      '<button class="bt" type="button" data-neural="baixar" style="margin:6px">Tentar de novo</button>';
+  }
+  if(VN.estado === "ausente"){
+    return tit + '<div style="font-size:11.5px;color:var(--muted);margin:0 6px">' + esc(VN.nome) +
+      ', voz brasileira que roda na sua máquina. Baixa ' + VN.mb + ' MB uma vez e depois funciona sem internet.</div>' +
+      '<button class="bt pri" type="button" data-neural="baixar" style="margin:6px">Baixar voz neural</button>';
+  }
+  /* no_disco ou pronta: já dá para escolher */
+  return tit + linhaVoz(sel, "neural", VN.nome, "neural, offline", "var(--good)", "neural") +
+    '<div style="font-size:11px;color:var(--muted);margin:2px 6px">No disco. O controle de tom não vale para esta voz.</div>';
+}
 function desenharPainelVoz(){
   var p = $("painelVoz"), br = vozesPt(), on = carregar(PD.falar, false), az = vozAzEscolhida();
   var h = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><b style="font-size:13px">Voz do Pulse</b>' +
@@ -598,6 +657,7 @@ function desenharPainelVoz(){
       (vozAzFalhou ? '<div style="font-size:11px;color:var(--warn);margin:3px 6px">Última fala neural falhou (' + esc(vozAzFalhou) + '); usei a voz do navegador.</div>' : "") +
       '<div style="font-size:11px;color:var(--muted);margin:8px 0 4px">VOZES DESTE NAVEGADOR · sem limite</div>';
   }
+  h += blocoVozNeural();
   h += br.length ? br.map(function(v, i){
       var tipo = notaVoz(v) < 2 ? "natural" : notaVoz(v) === 2 ? "Google" : "Windows";
       return linhaVoz(!az && vozBR && v.name === vozBR.name, "nav:" + v.name, nomeCurto(v), tipo, tipo === "natural" ? "var(--good)" : "var(--muted)", "nav:" + i);
@@ -621,11 +681,21 @@ function painelVoz(abrir){
       "background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 11px;box-shadow:0 10px 30px rgba(0,0,0,.45)";
     document.body.appendChild(p);
     var achar = function(chave){
+      if(chave === "neural") return {neural: true, nome: (window.vozNeural || {}).nome || "neural"};
       if(chave.indexOf("azure:") === 0){ var id = chave.slice(6); return (vozAz.vozes.length ? vozAz.vozes : VOZES_AZ_PADRAO).filter(function(v){ return v.id === id; })[0] || null; }
       var nm = chave.slice(4); return vozesPt().filter(function(v){ return v.name === nm; })[0] || null;
     };
     p.addEventListener("click", function(ev){
       if(ev.target.closest("[data-fechar]")){ painelVoz(false); return; }
+      if(ev.target.closest("[data-neural]")){
+        if(window.vozNeural) window.vozNeural.preparar().then(function(){
+          guardar(VOZ.nome, "neural");            /* quem baixou quis usar */
+          desenharPainelVoz(); mostrarFalar();
+          dizer("Pronto. É assim que eu vou falar com você agora.", {neural: true});
+        }, function(){});
+        desenharPainelVoz();
+        return;
+      }
       var o = ev.target.closest("[data-ouvir]");
       if(o){
         var k = o.dataset.ouvir, v = k.indexOf("nav:") === 0 ? vozesPt()[Number(k.slice(4))] : achar(k);
@@ -637,7 +707,9 @@ function painelVoz(abrir){
       if(t.name === "vozEsc"){
         var ch = t.dataset.chave, v = achar(ch);
         if(v){
-          if(ch.indexOf("azure:") === 0) guardar(VOZ.nome, ch); else { vozBR = v; guardar(VOZ.nome, v.name); }
+          if(ch === "neural") guardar(VOZ.nome, "neural");
+          else if(ch.indexOf("azure:") === 0) guardar(VOZ.nome, ch);
+          else { vozBR = v; guardar(VOZ.nome, v.name); }
           mostrarFalar(); desenharPainelVoz(); dizer("Combinado, vou usar esta voz.");
         }
       }
