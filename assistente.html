@@ -201,8 +201,12 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;padding:4px 0}
   </form>
 </div>
 
+<script type="importmap">
+{ "imports": { "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.mjs" } }
+</script>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.30.0/lib/msal-browser.min.js" integrity="sha384-RGxxfG5yRS8DLU7ZJ8OoLhbV/BsJFHyPuMVHrTLbpj3t5Z15LnviJmaznKY/a7LZ" crossorigin="anonymous"></script>
 <script src="assistente.js"></script>
+<script type="module" src="voz-neural.js"></script>
 </body>
 </html>
