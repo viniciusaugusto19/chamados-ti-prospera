@@ -67,6 +67,11 @@ function campoParaLocal(v){ return v ? v.replace("T", " ").slice(0, 16) : ""; }
 
 /* ---------------- o app do Windows (Tauri), quando houver ---------------- */
 var TAURI = window.__TAURI__ || null;
+var PULSE_VERSAO = "v72";   // a página; o app do Windows informa a dele
+var APP_VERSAO = "";
+function versaoTexto(){ return "Pulse " + PULSE_VERSAO + (APP_VERSAO ? " · app " + APP_VERSAO : (TAURI ? "" : " · navegador")); }
+function mostrarVersao(){ var n = document.getElementById("nome"); if(n) n.title = versaoTexto(); }
+try{ if(TAURI && TAURI.app && TAURI.app.getVersion) TAURI.app.getVersion().then(function(v){ APP_VERSAO = String(v || ""); mostrarVersao(); }, function(){}); }catch(e){}
 function janela(){ try{ return TAURI && TAURI.window && TAURI.window.getCurrentWindow(); }catch(e){ return null; } }
 function notificar(titulo, texto){
   try{
@@ -385,10 +390,13 @@ var NOMES_ACAO = {tarefa_criar: "tarefa anotada", tarefa_atualizar: "tarefa atua
   email_rascunhar: "rascunho criado no Outlook", email_enviar: "e-mail", teams_enviar: "Teams"};
 function conversar(texto, porVoz){
   texto = String(texto || "").trim();
-  if(!texto || ocupado) return;
+  var img = anexo;
+  if((!texto && !img) || ocupado) return;
+  if(!texto) texto = "O que tem nesta imagem?";
   ocupado = true; ultimaPorVoz = !!porVoz; $("enviar").disabled = true; $("sugestoes").innerHTML = "";
-  fala("eu", esc(texto));
-  historico.push({role: "user", content: texto});
+  fala("eu", esc(texto) + (img ? '<img class="anexo" alt="imagem enviada" src="' + img + '">' : ""));
+  historico.push(img ? {role: "user", content: texto, imagem: img} : {role: "user", content: texto});
+  tirarAnexo();
   var espera = fala("ele", '<span class="pensando"><i></i><i></i><i></i></span>');
   var voltas = 0;
   var rodada = function(){
@@ -417,7 +425,7 @@ function conversar(texto, porVoz){
   };
   rodada().then(function(r){
     espera.innerHTML = formatar(r.resposta);
-    if(r.provedor && r.provedor !== "gemini") espera.insertAdjacentHTML("beforeend", '<span class="acao">respondido pela reserva (' + esc(r.provedor) + ")</span>");
+    if(r.reserva) espera.insertAdjacentHTML("beforeend", '<span class="acao">respondido pela reserva (' + esc(r.provedor) + ")</span>");
     rolar();
     if(ultimaPorVoz || carregar(PD.falar, false)) dizer(r.resposta);
   }, function(e){
@@ -426,15 +434,80 @@ function conversar(texto, porVoz){
     /* tira a pergunta sem resposta, para não confundir a próxima volta */
     while(historico.length && historico[historico.length - 1].role !== "user") historico.pop();
     if(historico.length && historico[historico.length - 1].content === texto) historico.pop();
+    if(img && !anexo){   /* a imagem volta para a caixa: dá para tentar de novo sem colar outra vez */
+      anexo = img; $("anexoImg").src = img; $("anexoPrevia").hidden = false;
+      $("anexoInfo").textContent = "a imagem continua aqui para tentar de novo";
+    }
   }).then(function(){
     ocupado = false; $("enviar").disabled = false;
-    guardar(PD.conversa, {dia: hojeLocal(), h: historico.slice(-40)});
+    guardar(PD.conversa, {dia: hojeLocal(), h: semImagens(historico.slice(-40))});
+  });
+}
+/* a conversa salva no aparelho não leva a imagem: estouraria o espaço do navegador */
+function semImagens(h){
+  return h.map(function(m){
+    if(!m || !m.imagem) return m;
+    var c = {}; for(var k in m) if(k !== "imagem") c[k] = m[k];
+    c.teveImagem = true; return c;
   });
 }
 function enviarTexto(){
-  var t = $("texto").value; if(!t.trim() || ocupado) return;
+  var t = $("texto").value; if((!t.trim() && !anexo) || ocupado) return;
   $("texto").value = ""; ajustarTexto(); conversar(t, false);
 }
+/* ---------------- imagem anexada (v72) ---------------- */
+/* reduz para no máximo 1600 px: texto de print continua legível e o pedido fica leve */
+var anexo = null, ANEXO_LADO = 1600, ANEXO_MAX = 1900000;
+function reduzirImagem(arquivo){
+  return new Promise(function(ok, falha){
+    if(!arquivo || !/^image\//.test(arquivo.type)) return falha(new Error("isso não é uma imagem"));
+    var url = URL.createObjectURL(arquivo), im = new Image();
+    im.onload = function(){
+      URL.revokeObjectURL(url);
+      var tentar = function(lado, q){
+        var k = Math.min(1, lado / Math.max(im.width, im.height));
+        var c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+        return c.toDataURL("image/jpeg", q);
+      };
+      var d = tentar(ANEXO_LADO, .85);
+      if(d.length > ANEXO_MAX) d = tentar(1200, .75);
+      if(d.length > ANEXO_MAX) d = tentar(900, .65);
+      d.length > ANEXO_MAX ? falha(new Error("imagem grande demais")) : ok(d);
+    };
+    im.onerror = function(){ URL.revokeObjectURL(url); falha(new Error("não consegui abrir essa imagem")); };
+    im.src = url;
+  });
+}
+function usarArquivo(arquivo){
+  reduzirImagem(arquivo).then(function(d){
+    anexo = d;
+    $("anexoImg").src = d;
+    $("anexoInfo").textContent = Math.round(d.length * .75 / 1024) + " KB · escreva a pergunta ou só envie";
+    $("anexoPrevia").hidden = false;
+    irAba("conv"); $("texto").focus();
+  }, function(e){ falaSistema("Imagem: " + e.message, true); });
+}
+function tirarAnexo(){ anexo = null; $("anexoPrevia").hidden = true; $("anexoImg").removeAttribute("src"); $("anexoArquivo").value = ""; }
+$("anexar").addEventListener("click", function(){ $("anexoArquivo").click(); });
+$("anexoArquivo").addEventListener("change", function(){ if(this.files && this.files[0]) usarArquivo(this.files[0]); });
+$("anexoTirar").addEventListener("click", tirarAnexo);
+document.addEventListener("paste", function(ev){
+  var itens = (ev.clipboardData && ev.clipboardData.items) || [];
+  for(var i = 0; i < itens.length; i++){
+    if(itens[i].kind === "file" && /^image\//.test(itens[i].type)){ ev.preventDefault(); usarArquivo(itens[i].getAsFile()); return; }
+  }
+});
+(function(){
+  var zona = $("aba-conv");
+  ["dragenter", "dragover"].forEach(function(t){ zona.addEventListener(t, function(ev){ ev.preventDefault(); zona.classList.add("soltar"); }); });
+  ["dragleave", "drop"].forEach(function(t){ zona.addEventListener(t, function(){ zona.classList.remove("soltar"); }); });
+  zona.addEventListener("drop", function(ev){
+    ev.preventDefault();
+    var a = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if(a) usarArquivo(a);
+  });
+})();
 function ajustarTexto(){ var t = $("texto"); t.style.height = "auto"; t.style.height = Math.min(110, t.scrollHeight) + "px"; }
 $("texto").addEventListener("input", ajustarTexto);
 $("texto").addEventListener("keydown", function(ev){ if(ev.key === "Enter" && !ev.shiftKey){ ev.preventDefault(); enviarTexto(); } });
@@ -1253,7 +1326,8 @@ function estadoFontes(){
   }).join("");
   return '<div class="avt" style="margin-top:12px">Última leitura</div>' + fora + linhas +
     (TAURI ? '<div class="avl">Notificações do Windows: ' +
-      (Object.keys(carregar("pulse.zapEstado", {}) || {}).join(", ") || "ainda não li") + "</div>" : "");
+      (Object.keys(carregar("pulse.zapEstado", {}) || {}).join(", ") || "ainda não li") + "</div>" : "") +
+    '<div class="avl" style="opacity:.7">Versão: ' + esc(versaoTexto()) + "</div>";
 }
 
 /* ---------------- app do Windows: atalhos ---------------- */
@@ -1273,6 +1347,7 @@ if(TAURI){
 $("abrirPD").addEventListener("click", function(){ abrirLink(new URL("./", location.href).href); });
 
 /* ---------------- começo ---------------- */
+mostrarVersao();
 var iniciado = false;
 function iniciar(){
   if(iniciado) return; iniciado = true;
@@ -1285,7 +1360,7 @@ function iniciar(){
     if(c && c.dia === hojeLocal() && c.h && c.h.length){
       historico = c.h;
       historico.forEach(function(m){
-        if(m.role === "user") fala("eu", esc(m.content));
+        if(m.role === "user") fala("eu", esc(m.content) + (m.teveImagem ? ' <span class="acao">🖼 imagem</span>' : ""));
         else if(m.role === "assistant" && m.content && !m.tool_calls) fala("ele", formatar(m.content));
       });
       falaSistema("conversa de hoje");
