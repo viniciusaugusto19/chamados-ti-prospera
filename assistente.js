@@ -67,7 +67,7 @@ function campoParaLocal(v){ return v ? v.replace("T", " ").slice(0, 16) : ""; }
 
 /* ---------------- o app do Windows (Tauri), quando houver ---------------- */
 var TAURI = window.__TAURI__ || null;
-var PULSE_VERSAO = "v72";   // a página; o app do Windows informa a dele
+var PULSE_VERSAO = "v75";   // a página; o app do Windows informa a dele
 var APP_VERSAO = "";
 function versaoTexto(){ return "Pulse " + PULSE_VERSAO + (APP_VERSAO ? " · app " + APP_VERSAO : (TAURI ? "" : " · navegador")); }
 function mostrarVersao(){ var n = document.getElementById("nome"); if(n) n.title = versaoTexto(); }
@@ -88,6 +88,43 @@ document.addEventListener("click", function(ev){
   if(a && TAURI){ ev.preventDefault(); abrirLink(a.href); }
 });
 function mostrarJanela(){ var w = janela(); if(w){ w.show().catch(function(){}); w.setFocus().catch(function(){}); } }
+/* v75: chamado novo vem para a frente de verdade. A janela do app já fica por
+   cima de tudo; o Windows às vezes ignora o primeiro pedido de foco, então pede
+   de novo. Na tela: o aviso pisca em laranja e toca um bipe curto (som próprio,
+   sem depender da voz estar ligada). No navegador, o título da aba pisca. */
+var frenteCss = false, tituloOrig = "", tituloPisca = null;
+function trazerParaFrente(){
+  mostrarJanela(); setTimeout(mostrarJanela, 900);
+  if(!frenteCss){
+    frenteCss = true;
+    var st = document.createElement("style");
+    st.textContent = ".av.av-chamado{border:2px solid var(--warn);background:linear-gradient(0deg,rgba(227,161,58,.12),rgba(227,161,58,.12)),var(--surface-2);animation:avPisca 1s ease-in-out 4}" +
+      ".av.av-chamado b{color:var(--warn);font-size:12px}" +
+      "@keyframes avPisca{50%{box-shadow:0 0 0 6px rgba(227,161,58,.35),0 8px 24px rgba(0,0,0,.45)}}";
+    document.head.appendChild(st);
+  }
+  bipe();
+  if(!TAURI && document.hidden && !tituloPisca){
+    tituloOrig = document.title; var n = 0;
+    tituloPisca = setInterval(function(){
+      document.title = (n++ % 2) ? tituloOrig : "🔔 Chamado novo";
+      if(!document.hidden || n > 40){ clearInterval(tituloPisca); tituloPisca = null; document.title = tituloOrig; }
+    }, 1000);
+  }
+}
+function bipe(){
+  try{
+    var C = window.AudioContext || window.webkitAudioContext; if(!C) return;
+    var ctx = new C(), t = ctx.currentTime;
+    [[880, 0], [1175, .18]].forEach(function(n){
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = n[0];
+      g.gain.setValueAtTime(0, t + n[1]); g.gain.linearRampToValueAtTime(.18, t + n[1] + .02); g.gain.exponentialRampToValueAtTime(.001, t + n[1] + .16);
+      o.connect(g); g.connect(ctx.destination); o.start(t + n[1]); o.stop(t + n[1] + .17);
+    });
+    setTimeout(function(){ try{ ctx.close(); }catch(e){} }, 600);
+  }catch(e){ /* sem som, fica o aviso */ }
+}
 
 /* ---------------- sessão do PulseDesk ---------------- */
 var sessao = carregar(PD.sessao, null), renovando = null;
@@ -983,6 +1020,7 @@ function avisar(a){
      porque título, categoria e detalhes merecem uma cabeça pensando. */
   if(a.tipo === "zap" || a.tipo === "zapNovo") bts = '<button class="bt pri" type="button" data-zap-chamado>Abrir chamado</button>' +
     '<button class="bt" type="button" data-zap-tarefa>Criar tarefa</button>' + bts;
+  if(a.tipo === "chamado") d.className = "av av-chamado";
   d.innerHTML = "<b>" + esc(a.titulo) + "</b>" + esc(a.texto) + '<div class="bts">' + bts + "</div>";
   d.addEventListener("click", function(ev){
     var b = ev.target.closest("button"); if(!b) return;
@@ -1008,16 +1046,21 @@ function avisar(a){
   });
   $("avisos").appendChild(d);
   mostrarJanela();
+  if(a.tipo === "chamado") trazerParaFrente();
   notificar(NOME_ASSIST + " · " + a.titulo, a.texto);
   if(podeFalar(a.tipo)) dizer(a.titulo + ": " + a.texto);
 }
 function verAvisos(){
   if(!sessao) return;
-  /* a fila do Bitrix só é consultada de 3 em 3 minutos: o resto dos avisos é do banco e sai barato */
-  var querChamados = cfgAvisos().chamados && Date.now() - VIG.chamadosEm > 180000;
+  /* v75: a fila do Bitrix é olhada a cada minuto (antes, 3): chamado simples é
+     fechado em poucos minutos e sumia da fila antes de o Pulse ver */
+  var querChamados = cfgAvisos().chamados && Date.now() - VIG.chamadosEm > 55000;
   if(querChamados) VIG.chamadosEm = Date.now();
   pedir({acao: "avisos", chamados: querChamados}).then(function(r){
-    (r.chamados || []).forEach(function(x){ x.tipo = "chamado"; avisar(x); });
+    /* servidor novo manda a fila e cada aparelho decide o que é novo para ELE;
+       servidor antigo manda só os novos, com a marca única no banco */
+    var chs = Array.isArray(r.fila) ? filaNovos(r.fila) : (r.chamados || []);
+    chs.forEach(function(x){ x.tipo = "chamado"; avisar(x); });
     (r.lembretes || []).forEach(function(x){ x.tipo = "lembrete"; avisar(x); });
     (r.rotina || []).forEach(function(x){ x.tipo = "rotina"; avisar(x); });
     (r.prazos || []).forEach(function(x){ x.tipo = "prazo"; avisar(x); });
@@ -1034,7 +1077,26 @@ function verAvisos(){
    Cada fonte tem seu ritmo e o relógio de um minuto decide a vez de cada uma.
    O que já foi avisado fica na mesma marca dos lembretes ("avisados"), então
    ninguém leva o mesmo aviso duas vezes. */
-var AV = {cfg: "pulse.avisos", silencio: "pulse.silencio"};
+var AV = {cfg: "pulse.avisos", silencio: "pulse.silencio", filaVista: "pulse.filaVista"};
+/* v75: o que é chamado novo é decidido em CADA aparelho. Antes a marca era uma
+   só, no servidor: com o Pulse aberto no app e numa aba do navegador, quem
+   olhava primeiro "consumia" o chamado e o outro nunca avisava. Na primeira vez
+   num aparelho só guarda onde a fila está (não despeja a fila inteira). */
+function filaNovos(fila){
+  var l = (fila || []).filter(function(c){ return c && Number(c.id) > 0; });
+  var vista = Number(carregar(AV.filaVista, 0)) || 0;
+  var maior = l.reduce(function(m, c){ return Math.max(m, Number(c.id)); }, vista);
+  if(maior > vista || !vista) guardar(AV.filaVista, maior || vista);
+  if(!vista) return [];
+  return l.filter(function(c){ return Number(c.id) > vista; })
+    .sort(function(a, b){ return Number(a.id) - Number(b.id); })
+    .slice(-5)
+    .map(function(c){
+      return {chave: "c" + c.id, id: c.id, meu: !!c.meu,
+              titulo: c.meu ? "Chamado novo para você" : "Chamado novo na fila",
+              texto: "#" + c.id + " " + String(c.titulo || "(sem título)") + (c.etapa ? " · " + c.etapa : "")};
+    });
+}
 var AV_PADRAO = {
   reuniao: true, teams: true, chamados: true, email: false, zap: true, zapNovo: true,
   voz_reuniao: true, voz_prazo: true, voz_teams: true, voz_lembrete: true, voz_rotina: true,
