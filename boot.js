@@ -156,6 +156,12 @@ $("capQuem").focus();
                   mo.onload = mo.onerror = function(){
                     var pr = document.createElement("script");
                     pr.src = "print.js";
+                    /* v74: barra de comandos Ctrl+K (comandos.js) */
+                    pr.onload = pr.onerror = function(){
+                      var cm = document.createElement("script");
+                      cm.src = "comandos.js";
+                      document.body.appendChild(cm);
+                    };
                     document.body.appendChild(pr);
                   };
                   document.body.appendChild(mo);
