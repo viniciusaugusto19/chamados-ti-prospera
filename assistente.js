@@ -211,6 +211,22 @@ function dia(s){ return /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? s : hojeLo
 
 /* as ferramentas que rodam aqui, com o login Microsoft deste computador */
 var FERR = {
+  /* roda na tela, como as da Microsoft, mas não depende delas: quem tem as
+     notificações é a página, não o servidor */
+  whatsapp_recentes: function(a){
+    var horas = Math.max(1, Math.min(ZAP_HORAS, Number(a.horas) || 12));
+    var max = Math.max(1, Math.min(50, Number(a.max) || 20));
+    var corte = Date.now() - horas * 3600000;
+    var l = zapGuardados().filter(function(n){ return n.quando >= corte; }).slice(0, max);
+    return Promise.resolve({
+      mensagens: l.map(function(n){
+        return {de: n.de || "(sem nome)", texto: n.texto,
+                minutos_atras: Math.max(0, Math.round((Date.now() - n.quando) / 60000))};
+      }),
+      nota: l.length ? "Lidas das notificações que o Windows mostrou. É a prévia da notificação, não a conversa inteira, e mensagem já lida no celular não aparece aqui."
+                     : "Nada no período. Pode ser que não tenha chegado nada, ou que ele tenha lido no celular antes de a notificação aparecer no computador."
+    });
+  },
   agenda: function(a){
     var ini = dia(a.inicio), n = Math.max(1, Math.min(14, Number(a.dias) || 1));
     var fim = new Date(Date.parse(ini + "T00:00:00-03:00") + n * 86400000).toISOString();
@@ -376,7 +392,7 @@ function conversar(texto, porVoz){
   var espera = fala("ele", '<span class="pensando"><i></i><i></i><i></i></span>');
   var voltas = 0;
   var rodada = function(){
-    return pedir({acao: "conversar", microsoft: !!msConta, mensagens: historico.slice(-40)}).then(function(r){
+    return pedir({acao: "conversar", microsoft: !!msConta, app: !!TAURI, mensagens: historico.slice(-40)}).then(function(r){
       historico = r.mensagens || historico;
       if(r.mudou && r.mudou.length){
         atualizarListas();
@@ -889,6 +905,11 @@ function avisar(a){
   if(a.tipo === "prazo") bts = '<button class="bt pri" type="button" data-concluir>Concluir</button>' + bts;
   if(a.tipo === "chamado") bts = '<button class="bt pri" type="button" data-chamado="' + esc(a.id) + '">Abrir chamado</button>' + bts;
   if(a.tipo === "reuniao" || a.tipo === "teams" || a.tipo === "email") bts = '<button class="bt" type="button" data-silenciar>Silenciar 1 h</button>' + bts;
+  /* o que fecha o ciclo: a demanda chegou, vira trabalho sem ele copiar nada.
+     Tarefa é ação direta (instantânea, não gasta IA); chamado passa pela conversa
+     porque título, categoria e detalhes merecem uma cabeça pensando. */
+  if(a.tipo === "zap" || a.tipo === "zapNovo") bts = '<button class="bt pri" type="button" data-zap-chamado>Abrir chamado</button>' +
+    '<button class="bt" type="button" data-zap-tarefa>Criar tarefa</button>' + bts;
   d.innerHTML = "<b>" + esc(a.titulo) + "</b>" + esc(a.texto) + '<div class="bts">' + bts + "</div>";
   d.addEventListener("click", function(ev){
     var b = ev.target.closest("button"); if(!b) return;
@@ -899,6 +920,15 @@ function avisar(a){
     if(b.hasAttribute("data-concluir")) acao({acao: "tarefa.mudar", id: a.tarefa, situacao: "feita"});
     if(b.hasAttribute("data-feito")) acao({acao: "rotina.marcar", id: a.id, feito: true});
     if(b.hasAttribute("data-silenciar")){ guardar(AV.silencio, Date.now() + 3600000); calar(); falaSistema("Voz silenciada por 1 hora."); }
+    if(b.hasAttribute("data-zap-tarefa")){
+      acao({acao: "tarefa.criar", titulo: ("WhatsApp" + (a.de ? " de " + a.de : "") + ": " + String(a.msg || a.texto)).slice(0, 80),
+            notas: String(a.msg || a.texto).slice(0, 1000), origem: "whatsapp"});
+      falaSistema("Anotado como tarefa.");
+    }
+    if(b.hasAttribute("data-zap-chamado")){
+      irAba("conversa");
+      conversar("Abra um chamado com esta demanda que chegou no WhatsApp" + (a.de ? " do " + a.de : "") + ": " + String(a.msg || a.texto));
+    }
     var ch = b.getAttribute("data-chamado");
     if(ch) abrirLink(new URL("./?chamado=" + encodeURIComponent(ch), location.href).href);
     d.remove();
@@ -933,9 +963,9 @@ function verAvisos(){
    ninguém leva o mesmo aviso duas vezes. */
 var AV = {cfg: "pulse.avisos", silencio: "pulse.silencio"};
 var AV_PADRAO = {
-  reuniao: true, teams: true, chamados: true, email: false, zap: true,
+  reuniao: true, teams: true, chamados: true, email: false, zap: true, zapNovo: true,
   voz_reuniao: true, voz_prazo: true, voz_teams: true, voz_lembrete: true, voz_rotina: true,
-  voz_chamado: true, voz_email: false, voz_zap: true,
+  voz_chamado: true, voz_email: false, voz_zap: true, voz_zapnovo: false,
   minutos: 10,        /* quanto antes avisar da reunião */
   teamsMin: 30,       /* mensagem parada por este tempo vira aviso */
   zapMin: 25,         /* notificação de WhatsApp que não sumiu da central */
@@ -972,7 +1002,7 @@ function fonteFalhou(f, err){
   falaSistema("Não consegui ler " + f + ": " + msg + ". Os avisos dessa fonte ficam parados até destravar.", true);
 }
 /* fonte (o que se liga no painel) → tipo do aviso que ela gera (o que decide a voz) */
-var AV_TIPO = {reuniao: "reuniao", teams: "teams", chamados: "chamado", email: "email", zap: "zap"};
+var AV_TIPO = {reuniao: "reuniao", teams: "teams", chamados: "chamado", email: "email", zap: "zap", zapNovo: "zapnovo"};
 
 /* "2026-12-15 14:30" (hora de São Paulo) → minutos desde então; negativo é futuro */
 function minutosDesde(s){
@@ -1059,6 +1089,27 @@ function olharEmail(c){
    notificação que continua lá depois de um tempo é mensagem que você ainda não
    viu — é essa que vale cutucar, e não a que acabou de chegar. */
 var ZAP_APPS = /whatsapp/i;
+/* v71: as notificações passam a ser guardadas, não só usadas para cutucar.
+   Boa parte das demandas dele chega por WhatsApp, e um aviso que some sem deixar
+   rastro não vira trabalho. Guardado aqui, dá para perguntar na conversa e para
+   transformar em chamado ou tarefa depois.
+   Fica no armazenamento da tela porque é o que o app já tem: o servidor nunca vê
+   essas mensagens, e fechar o Pulse não apaga o dia. */
+var ZAP_CHAVE = "pulse.zapLista", ZAP_HORAS = 48, ZAP_MAX = 120;
+function zapGuardados(){
+  var l = carregar(ZAP_CHAVE, []) || [];
+  if(!Array.isArray(l)) return [];
+  var corte = Date.now() - ZAP_HORAS * 3600000;
+  return l.filter(function(n){ return n && Number(n.quando) >= corte; });
+}
+function zapGuardar(n){
+  var l = zapGuardados();
+  if(l.some(function(x){ return x.id === n.id; })) return false;   /* a mesma notificação volta em toda leitura */
+  l.push(n);
+  l.sort(function(a, b){ return b.quando - a.quando; });
+  guardar(ZAP_CHAVE, l.slice(0, ZAP_MAX));
+  return true;
+}
 /* O pior desfecho possível aqui é o silêncio: o Windows responde "pode ler",
    entrega lista vazia para sempre, e a pessoa fica esperando um aviso que nunca
    vem. Então o app conta o que está acontecendo, e isso vira um recado visível
@@ -1073,24 +1124,35 @@ function estadoNotificacoes(e){
     falaSistema("Não consigo ler as notificações: a permissão foi negada. Para ligar: Configurações do Windows › Privacidade e segurança › Notificações, e permita o Pulse.");
   } else if(e === "sempre-vazio"){
     falaSistema("O Windows aceitou o pedido, mas não está me entregando as notificações de outros apps — isso acontece com programa instalado fora da Loja. O aviso de WhatsApp não vai funcionar nesta máquina; o resto do Pulse segue normal.");
-    c.zap = false; salvarCfg(c);        /* desliga, para não prometer o que não cumpre */
+    c.zap = false; c.zapNovo = false; salvarCfg(c);   /* os dois avisos dependem da mesma leitura */        /* desliga, para não prometer o que não cumpre */
   } else if(e === "indisponivel"){
     falaSistema("Este Windows não oferece a leitura de notificações de outros apps. O aviso de WhatsApp fica indisponível; o resto do Pulse segue normal.");
-    c.zap = false; salvarCfg(c);
+    c.zap = false; c.zapNovo = false; salvarCfg(c);   /* os dois avisos dependem da mesma leitura */
   }
 }
 function olharNotificacoes(lista){
   var c = cfgAvisos();
-  if(!c.zap || !Array.isArray(lista)) return;
+  if(!Array.isArray(lista)) return;
   lista.forEach(function(n){
     if(!n || !ZAP_APPS.test(String(n.app || ""))) return;
     var min = minutosDesde(n.criada_em);
-    if(min === null || min < c.zapMin || min > 1440) return;
     var texto = String(n.texto || "").trim();
-    if(!texto) return;
-    avisar({tipo: "zap", chave: "zp:" + (n.id || (n.app + n.criada_em)),
-      titulo: "WhatsApp esperando há " + horasMin(min),
-      texto: (n.titulo ? n.titulo + ": " : "") + texto.slice(0, 140)});
+    if(min === null || min > 1440 || !texto) return;
+    var id = String(n.id || (n.app + n.criada_em));
+    var de = String(n.titulo || "").trim();
+    /* guardar vem antes de qualquer aviso: mesmo com os avisos desligados, o dia
+       fica registrado para a conversa e para virar chamado depois */
+    var novo = zapGuardar({id: id, de: de, texto: texto.slice(0, 400), quando: Date.now() - min * 60000});
+    if(novo && c.zapNovo){
+      avisar({tipo: "zapNovo", chave: "zc:" + id, de: de, msg: texto,
+        titulo: de ? "WhatsApp de " + de : "WhatsApp",
+        texto: texto.slice(0, 140)});
+    }
+    if(c.zap && min >= c.zapMin){
+      avisar({tipo: "zap", chave: "zp:" + id, de: de, msg: texto,
+        titulo: "WhatsApp esperando há " + horasMin(min),
+        texto: (de ? de + ": " : "") + texto.slice(0, 140)});
+    }
   });
 }
 function horasMin(min){
@@ -1162,7 +1224,8 @@ function desenharAvisosCfg(){
     linha("teams", "Teams parado", "sem resposta há " + c.teamsMin + " min") +
     linha("chamados", "Chamados novos", "a fila inteira") +
     linha("email", "E-mail parado", "só sinalizado ou importante") +
-    (TAURI ? linha("zap", "WhatsApp", "mensagem que você ainda não abriu") : "") +
+    (TAURI ? linha("zapNovo", "WhatsApp na hora", "assim que a mensagem chega") : "") +
+    (TAURI ? linha("zap", "WhatsApp cobrado", "mensagem que você ainda não abriu") : "") +
     '<div class="avt" style="margin-top:12px">Quando posso falar</div>' +
     '<div class="avl">' + horas("de", "das") + " " + horas("ate", "às") + "</div>" +
     '<label class="avl"><input type="checkbox" data-av="uteis"' + (c.uteis ? " checked" : "") + "> só em dias úteis</label>" +
