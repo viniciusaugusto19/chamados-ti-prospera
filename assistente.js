@@ -1077,7 +1077,7 @@ function verAvisos(){
    Cada fonte tem seu ritmo e o relógio de um minuto decide a vez de cada uma.
    O que já foi avisado fica na mesma marca dos lembretes ("avisados"), então
    ninguém leva o mesmo aviso duas vezes. */
-var AV = {cfg: "pulse.avisos", silencio: "pulse.silencio", filaVista: "pulse.filaVista"};
+var AV = {cfg: "pulse.avisos", silencio: "pulse.silencio", filaVista: "pulse.filaVista", filaDesde: "pulse.filaDesde"};
 /* v75: o que é chamado novo é decidido em CADA aparelho. Antes a marca era uma
    só, no servidor: com o Pulse aberto no app e numa aba do navegador, quem
    olhava primeiro "consumia" o chamado e o outro nunca avisava. Na primeira vez
@@ -1086,9 +1086,18 @@ function filaNovos(fila){
   var l = (fila || []).filter(function(c){ return c && Number(c.id) > 0; });
   var vista = Number(carregar(AV.filaVista, 0)) || 0;
   var maior = l.reduce(function(m, c){ return Math.max(m, Number(c.id)); }, vista);
-  if(maior > vista || !vista) guardar(AV.filaVista, maior || vista);
-  if(!vista) return [];
-  return l.filter(function(c){ return Number(c.id) > vista; })
+  var novo;
+  if(vista) novo = function(c){ return Number(c.id) > vista; };
+  else {
+    /* sem marca: a primeira olhada só registra a hora. Se a fila estava vazia,
+       o que abrir depois dessa hora é novo (senão o 1º chamado seria engolido) */
+    var desde = Number(carregar(AV.filaDesde, 0)) || 0;
+    if(!desde){ guardar(AV.filaDesde, Date.now()); if(maior) guardar(AV.filaVista, maior); return []; }
+    var minDesde = (Date.now() - desde) / 60000;
+    novo = function(c){ var m = minutosDesde(c.aberto_em); return m !== null && m <= minDesde + 1; };
+  }
+  if(maior > vista) guardar(AV.filaVista, maior);
+  return l.filter(novo)
     .sort(function(a, b){ return Number(a.id) - Number(b.id); })
     .slice(-5)
     .map(function(c){
