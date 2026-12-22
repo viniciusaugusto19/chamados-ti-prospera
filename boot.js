@@ -152,6 +152,12 @@ $("capQuem").focus();
                 av.onload = av.onerror = function(){
                   var mo = document.createElement("script");
                   mo.src = "monitor.js";
+                  /* v73: print vira chamado na Captura (print.js) */
+                  mo.onload = mo.onerror = function(){
+                    var pr = document.createElement("script");
+                    pr.src = "print.js";
+                    document.body.appendChild(pr);
+                  };
                   document.body.appendChild(mo);
                 };
                 document.body.appendChild(av);
