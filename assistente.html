@@ -66,6 +66,12 @@ section.conv{display:flex;flex-direction:column;padding:0}
 #texto:focus{border-color:var(--accent)}
 .redondo{width:36px;height:36px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;flex:none}
 #mic{background:var(--surface-2);color:var(--fg)}
+#anexar{background:var(--surface-2);color:var(--fg)}
+#anexoPrevia{display:flex;align-items:center;gap:8px;padding:6px 12px 0;font-size:12px;color:var(--muted)}
+#anexoPrevia img{max-height:56px;max-width:120px;border-radius:6px;border:1px solid var(--line)}
+#anexoPrevia button{background:none;border:0;color:var(--muted);font-size:14px}
+.f img.anexo{display:block;max-width:100%;max-height:180px;border-radius:8px;margin-top:6px}
+#aba-conv.soltar{outline:2px dashed var(--accent);outline-offset:-6px}
 #mic.gravando{background:var(--crit);animation:pulso 1.2s infinite}
 @keyframes pulso{50%{box-shadow:0 0 0 6px rgba(224,87,79,.25)}}
 #enviar{background:var(--accent);color:#04121f;font-weight:700}
@@ -155,7 +161,10 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;padding:4px 0}
   <section class="conv" id="aba-conv">
     <div id="falas"></div>
     <div id="sugestoes"></div>
+    <div id="anexoPrevia" hidden><img id="anexoImg" alt="imagem anexada"><span id="anexoInfo"></span><button type="button" id="anexoTirar" title="Tirar a imagem">✕</button></div>
     <div id="entrada">
+      <button class="redondo" id="anexar" type="button" title="Anexar imagem (ou cole um print com Ctrl+V)">📎</button>
+      <input type="file" id="anexoArquivo" accept="image/png,image/jpeg,image/webp" hidden>
       <button class="redondo" id="mic" type="button" title="Falar (clique para começar e para terminar; no app, segure Ctrl+Shift+Espaço)">🎙</button>
       <textarea id="texto" rows="1" placeholder="Peça algo… (Enter envia)"></textarea>
       <button class="redondo" id="enviar" type="button" title="Enviar">➤</button>
