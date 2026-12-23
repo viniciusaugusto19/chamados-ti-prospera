@@ -160,6 +160,12 @@ $("capQuem").focus();
                     pr.onload = pr.onerror = function(){
                       var cm = document.createElement("script");
                       cm.src = "comandos.js";
+                      /* v77: custo da parada no dashboard (custo.js) */
+                      cm.onload = cm.onerror = function(){
+                        var cu = document.createElement("script");
+                        cu.src = "custo.js";
+                        document.body.appendChild(cu);
+                      };
                       document.body.appendChild(cm);
                     };
                     document.body.appendChild(pr);
