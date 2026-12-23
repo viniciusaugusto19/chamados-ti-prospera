@@ -164,6 +164,12 @@ $("capQuem").focus();
                       cm.onload = cm.onerror = function(){
                         var cu = document.createElement("script");
                         cu.src = "custo.js";
+                        /* v78: dashboard redesenhado (painel-visual.js). Tirar esta parte volta ao visual anterior. */
+                        cu.onload = cu.onerror = function(){
+                          var pv = document.createElement("script");
+                          pv.src = "painel-visual.js";
+                          document.body.appendChild(pv);
+                        };
                         document.body.appendChild(cu);
                       };
                       document.body.appendChild(cm);
