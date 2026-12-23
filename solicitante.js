@@ -241,6 +241,76 @@ camposParaSalvar = function(){
   return f;
 };
 
+/* ---------- v79: trocar o atendente (responsável no Bitrix) na aba Documentar ----------
+   Mesmo jeito do Solicitante: lista de colaboradores ativos do Bitrix, grava
+   em assignedById ao Salvar ou Encerrar, e só se mudou. Vazio ou nome fora da
+   lista não mexe no responsável. "Sou eu" preenche com quem está logado. */
+(function(){
+  var sol = $("cardSolicitante"); if(!sol) return;
+  var b = document.createElement("div");
+  b.className = "bloco"; b.id = "cardAtendente"; b.hidden = true;
+  b.innerHTML = '<h3>Atendente</h3>' +
+    '<div class="at-linha"><input type="text" id="dAtendente" list="colabsLista" autocomplete="off" placeholder="Colaborador no Bitrix">' +
+    '<button type="button" class="ghost" id="dAtEu">Sou eu</button></div>' +
+    '<div class="hint" id="dAtHint">Quem atende. Vai para o Bitrix ao Salvar ou Encerrar.</div>';
+  sol.parentNode.insertBefore(b, sol.nextSibling);
+  $("dAtendente").addEventListener("focus", function(){ solCarregar(); });
+  $("dAtendente").addEventListener("change", atAvisar);
+  $("dAtEu").addEventListener("click", function(){
+    var id = typeof euId !== "undefined" && euId !== null ? String(euId) : "";
+    if(!id){ toast("Não sei qual é o seu usuário no Bitrix nesta sessão."); return; }
+    var c = solColabs.filter(function(x){ return x.id === id; })[0];
+    $("dAtendente").value = c ? solRotulo(c) : labelUsuario(id);
+    atAvisar();
+  });
+})();
+function atIdAtual(){
+  var v = itemAtual && itemAtual.assignedById;
+  v = Array.isArray(v) ? v[0] : v;
+  return v && /^\d+$/.test(String(v)) && String(v) !== "0" ? String(v) : "";
+}
+/* aceita o rótulo da lista ou, se a lista ainda não chegou, o nome como o painel mostra */
+function atEscolhido(){
+  var t = String(($("dAtendente") || {}).value || "").trim();
+  if(!t) return null;
+  var c = solPorRotulo(t);
+  if(c) return c;
+  var atual = atIdAtual();
+  if(atual && t === labelUsuario(atual)) return {id: atual, nome: t};
+  if(typeof euId !== "undefined" && euId !== null && t === labelUsuario(String(euId))) return {id: String(euId), nome: t};
+  return null;
+}
+function atAvisar(){
+  var inp = $("dAtendente"), t = inp.value.trim(), c = atEscolhido(), atual = atIdAtual();
+  inp.classList.toggle("q-sol-falta", !!t && !c);
+  $("dAtHint").textContent = !t ? "Vazio: o responsável fica como está no Bitrix." :
+    !c ? "Nome fora da lista de colaboradores: não será gravado." :
+    c.id === atual ? "Quem atende. Vai para o Bitrix ao Salvar ou Encerrar." :
+    "Ao Salvar ou Encerrar, o chamado passa para " + c.nome + ".";
+}
+var atPintarOrig = pintarChamado;
+pintarChamado = function(){
+  atPintarOrig.apply(this, arguments);
+  var inp = $("dAtendente"); if(!inp) return;
+  var bitrix = itemAtual && itemAtual.origem !== "local" && itemAtual.id;
+  $("cardAtendente").hidden = !bitrix;
+  var id = atIdAtual(), c = solColabs.filter(function(x){ return x.id === id; })[0];
+  inp.value = c ? solRotulo(c) : (id ? labelUsuario(id) : "");
+  inp.classList.remove("q-sol-falta");
+  $("dAtEu").hidden = typeof euId === "undefined" || euId === null || String(euId) === id;
+  $("dAtHint").textContent = id ? "Quem atende. Vai para o Bitrix ao Salvar ou Encerrar." :
+    "Chamado sem atendente: escolha quem vai atender e salve.";
+};
+var atSalvarOrig = camposParaSalvar;
+camposParaSalvar = function(){
+  var f = atSalvarOrig.apply(this, arguments), inp = $("dAtendente");
+  if(!inp || !itemAtual || itemAtual.origem === "local") return f;
+  var t = inp.value.trim(), c = atEscolhido();
+  if(c && /^\d+$/.test(c.id)){ if(c.id !== atIdAtual()) f.assignedById = c.id; }
+  else if(t) toast("Atendente fora da lista de colaboradores: ficou o que estava no Bitrix.");
+  return f;
+};
+
 /* ---------- encerrar volta ao painel ---------- */
 var solGravarOrig = gravarNoBitrix;
 gravarNoBitrix = function(fields, oque){
@@ -273,7 +343,8 @@ gravarNoBitrix = function(fields, oque){
     "#fila input.q-sol-falta{border-color:var(--crit)}" +
     ".q-sol-auto{font-size:.62rem;font-weight:700;letter-spacing:.04em;color:var(--warn);border:1px solid var(--warn);border-radius:4px;padding:0 4px}" +
     ".q-sol-pad{color:var(--muted);border-color:var(--muted)}" +
-    "#dSolicitante{width:100%}#dSolicitante.q-sol-falta{border-color:var(--crit)}";
+    "#dSolicitante{width:100%}#dSolicitante.q-sol-falta{border-color:var(--crit)}" +
+    ".at-linha{display:flex;gap:8px;align-items:center}#dAtendente{flex:1;min-width:0}#dAtendente.q-sol-falta{border-color:var(--crit)}";
   document.head.appendChild(s);
   solPintarLista();
   renderFila();
