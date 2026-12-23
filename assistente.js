@@ -67,7 +67,7 @@ function campoParaLocal(v){ return v ? v.replace("T", " ").slice(0, 16) : ""; }
 
 /* ---------------- o app do Windows (Tauri), quando houver ---------------- */
 var TAURI = window.__TAURI__ || null;
-var PULSE_VERSAO = "v75";   // a página; o app do Windows informa a dele
+var PULSE_VERSAO = "v76";   // a página; o app do Windows informa a dele
 var APP_VERSAO = "";
 function versaoTexto(){ return "Pulse " + PULSE_VERSAO + (APP_VERSAO ? " · app " + APP_VERSAO : (TAURI ? "" : " · navegador")); }
 function mostrarVersao(){ var n = document.getElementById("nome"); if(n) n.title = versaoTexto(); }
@@ -86,6 +86,8 @@ function abrirLink(url){
 document.addEventListener("click", function(ev){
   var a = ev.target.closest("a[target=_blank]");
   if(a && TAURI){ ev.preventDefault(); abrirLink(a.href); }
+  var fb = ev.target.closest("[data-ver-feedback]");
+  if(fb){ var l = fb.parentNode.querySelector("[data-feedback-lista]"); if(l) verFeedback(l); }
 });
 function mostrarJanela(){ var w = janela(); if(w){ w.show().catch(function(){}); w.setFocus().catch(function(){}); } }
 /* v75: chamado novo vem para a frente de verdade. A janela do app já fica por
@@ -463,6 +465,7 @@ function conversar(texto, porVoz){
   rodada().then(function(r){
     espera.innerHTML = formatar(r.resposta);
     if(r.reserva) espera.insertAdjacentHTML("beforeend", '<span class="acao">respondido pela reserva (' + esc(r.provedor) + ")</span>");
+    polegar(espera, texto, r, rastroDaVolta(texto));
     rolar();
     if(ultimaPorVoz || carregar(PD.falar, false)) dizer(r.resposta);
   }, function(e){
@@ -479,6 +482,84 @@ function conversar(texto, porVoz){
     ocupado = false; $("enviar").disabled = false;
     guardar(PD.conversa, {dia: hojeLocal(), h: semImagens(historico.slice(-40))});
   });
+}
+/* ---------------- polegar para baixo (v76) ----------------
+   Camada 1 da melhoria contínua: um clique grava a resposta ruim com o rastro
+   técnico (modelo, ferramentas que a IA tinha e as que usou). O motivo é um
+   segundo clique, opcional; o comentário, um terceiro, também opcional. */
+var FB_MOTIVOS = [["nao_fez", "Não fez o que pedi"], ["fez_errado", "Fez errado"], ["inventou", "Disse que fez e não fez"],
+                  ["formato", "Resposta confusa ou longa"], ["falta", "Não sabe fazer isso"], ["outro", "Outro"]];
+var fbCss = false;
+function rastroDaVolta(pergunta){
+  var i = historico.length - 1;
+  while(i >= 0 && !(historico[i] && historico[i].role === "user" && historico[i].content === pergunta)) i--;
+  var usadas = [], voltas = 0;
+  for(var j = i + 1; j < historico.length; j++){
+    var m = historico[j];
+    if(m && m.role === "assistant" && m.tool_calls && m.tool_calls.length){
+      voltas++;
+      m.tool_calls.forEach(function(t){ var n = t && t.function && t.function.name; if(n && usadas.indexOf(n) === -1) usadas.push(n); });
+    }
+  }
+  return {usadas: usadas, voltas: voltas};
+}
+function polegar(el, pergunta, r, rastro){
+  if(!fbCss){
+    fbCss = true;
+    var st = document.createElement("style");
+    st.textContent = ".pl{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:6px;font-size:11px;color:var(--muted)}" +
+      ".pl-b{background:none;border:0;padding:2px 4px;font-size:13px;opacity:.5;cursor:pointer;filter:grayscale(1)}" +
+      ".pl-b:hover,.pl-b:focus-visible{opacity:1;filter:none}" +
+      ".pl-m{background:var(--surface-2);border:1px solid var(--line,#24324a);color:var(--fg);border-radius:999px;padding:2px 9px;font-size:11px;cursor:pointer}" +
+      ".pl-m:hover{border-color:var(--accent)}" +
+      ".pl input{flex:1;min-width:140px;background:var(--surface-2);border:1px solid var(--line,#24324a);color:var(--fg);border-radius:8px;padding:3px 7px;font-size:11px}";
+    document.head.appendChild(st);
+  }
+  var box = document.createElement("div");
+  box.className = "pl";
+  box.innerHTML = '<button type="button" class="pl-b" title="Resposta ruim? Um clique registra para melhorar o Pulse" aria-label="Marcar esta resposta como ruim">👎</button>';
+  el.appendChild(box);
+  var id = null;
+  box.querySelector(".pl-b").addEventListener("click", function(){
+    box.innerHTML = "registrando…";
+    pedir({acao: "feedback", pergunta: pergunta, resposta: r.resposta, versao: PULSE_VERSAO,
+           rastro: {modelo: r.provedor || "", reserva: !!r.reserva, oferecidas: r.oferecidas || [], usadas: rastro.usadas, voltas: rastro.voltas}}).then(function(j){
+      id = j.id;
+      box.innerHTML = "<span>Registrado. Por quê? (opcional)</span>" + FB_MOTIVOS.map(function(m){
+        return '<button type="button" class="pl-m" data-m="' + m[0] + '">' + esc(m[1]) + "</button>";
+      }).join("");
+    }, function(e){ box.innerHTML = "<span>não consegui registrar: " + esc(e && e.message || e) + "</span>"; });
+  });
+  box.addEventListener("click", function(ev){
+    var b = ev.target.closest && ev.target.closest(".pl-m"); if(!b || !id) return;
+    var nome = b.textContent;
+    box.innerHTML = "registrando…";
+    pedir({acao: "feedback", id: id, motivo: b.getAttribute("data-m")}).then(function(){
+      box.innerHTML = "<span>Anotado: " + esc(nome) + ".</span>" + '<input type="text" maxlength="500" placeholder="Quer dizer mais? (Enter salva, opcional)">';
+      var inp = box.querySelector("input");
+      inp.addEventListener("keydown", function(k){
+        if(k.key !== "Enter" || !inp.value.trim()) return;
+        k.preventDefault(); var t = inp.value.trim(); inp.disabled = true;
+        pedir({acao: "feedback", id: id, comentario: t}).then(function(){ box.innerHTML = "<span>Anotado: " + esc(nome) + ". Obrigado.</span>"; },
+          function(){ inp.disabled = false; });
+      });
+    }, function(e){ box.innerHTML = "<span>não consegui registrar: " + esc(e && e.message || e) + "</span>"; });
+  });
+}
+function verFeedback(alvo){
+  alvo.innerHTML = "lendo…";
+  pedir({acao: "feedback.listar", dias: 7}).then(function(j){
+    var l = j.feedback || [];
+    if(!l.length){ alvo.innerHTML = "Nenhuma resposta marcada com 👎 nos últimos 7 dias."; return; }
+    var nome = {}; FB_MOTIVOS.forEach(function(m){ nome[m[0]] = m[1]; });
+    alvo.innerHTML = "<b>" + l.length + " marcada" + (l.length > 1 ? "s" : "") + " com 👎 em 7 dias</b>" + l.slice(0, 20).map(function(f){
+      return '<div style="margin-top:6px;border-top:1px solid var(--line,#24324a);padding-top:5px">' +
+        '<div style="opacity:.75">' + esc(String(f.em || "").slice(0, 16).replace("T", " ")) + " · " + esc(f.motivo ? nome[f.motivo] || f.motivo : "sem motivo") + " · " + esc(f.modelo || "?") + "</div>" +
+        "<div>“" + esc(String(f.pergunta || "").slice(0, 140)) + "”</div>" +
+        (f.comentario ? '<div style="opacity:.8">' + esc(f.comentario) + "</div>" : "") +
+        '<div style="opacity:.6">usou: ' + esc((f.usadas || []).join(", ") || "nenhuma ferramenta") + "</div></div>";
+    }).join("");
+  }, function(e){ alvo.innerHTML = "não consegui ler: " + esc(e && e.message || e); });
 }
 /* a conversa salva no aparelho não leva a imagem: estouraria o espaço do navegador */
 function semImagens(h){
@@ -1398,7 +1479,8 @@ function estadoFontes(){
   return '<div class="avt" style="margin-top:12px">Última leitura</div>' + fora + linhas +
     (TAURI ? '<div class="avl">Notificações do Windows: ' +
       (Object.keys(carregar("pulse.zapEstado", {}) || {}).join(", ") || "ainda não li") + "</div>" : "") +
-    '<div class="avl" style="opacity:.7">Versão: ' + esc(versaoTexto()) + "</div>";
+    '<div class="avl" style="opacity:.7">Versão: ' + esc(versaoTexto()) + "</div>" +
+    '<div class="avl"><button type="button" class="bt" data-ver-feedback>Respostas marcadas com 👎</button><div data-feedback-lista></div></div>';
 }
 
 /* ---------------- app do Windows: atalhos ---------------- */
