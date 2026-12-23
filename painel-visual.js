@@ -64,7 +64,7 @@
     ".pv-graf{position:relative;margin-top:4px}",
     ".pv-graf svg{display:block;width:100%;overflow:visible}",
     ".pv-graf text{font-size:11px;fill:var(--muted)}.pv-graf .pv-fim{font-size:12px;font-weight:600;fill:var(--fg)}",
-    ".pv-dica{position:absolute;pointer-events:none;background:var(--surface-2);border:1px solid var(--pv-borda);border-radius:10px;padding:7px 10px;font-size:.76rem;color:var(--fg);box-shadow:0 8px 24px rgba(0,0,0,.35);white-space:nowrap;transform:translate(-50%,-110%);opacity:0;transition:opacity .12s}",
+    ".pv-dica{position:absolute;pointer-events:none;background:var(--surface-2);border:1px solid var(--pv-borda);border-radius:10px;padding:7px 10px;font-size:.76rem;color:var(--fg);box-shadow:0 8px 24px rgba(0,0,0,.35);white-space:nowrap;transform:translateX(-50%);opacity:0;z-index:2;transition:opacity .12s}",
     ".pv-dica b{display:block;margin-bottom:3px}",
     ".pv-chave{display:inline-block;width:14px;height:2px;border-radius:2px;vertical-align:middle;margin-right:6px}",
     ".pv-rodape{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}",
@@ -74,6 +74,15 @@
     ".pv-sla-lista{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}",
     ".pv-sla-lista li{display:grid;grid-template-columns:54px minmax(0,1fr) 76px;align-items:center;gap:10px;font-size:.8rem}",
     ".pv-sla-lista li span:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}",
+    /* números do período e custo: blocos alinhados, sem caixa dentro de caixa */
+    "#sub-dash .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}",
+    "#sub-dash .tile-grupo{border:0;background:none;padding:0;box-shadow:none;margin:0;min-width:0}",
+    "#sub-dash .tile-linha{display:block}#sub-dash .tile{height:100%;box-sizing:border-box;border-radius:14px}",
+    /* listas do período: nome numa linha só, barras começando todas no mesmo ponto */
+    "#sub-dash .hist-grid{align-items:stretch}",
+    "#sub-dash div:has(> .hist-mes){display:grid;grid-template-columns:minmax(48px,max-content) minmax(0,1fr) auto;gap:9px 12px;align-items:center}",
+    "#sub-dash .hist-mes{display:contents}",
+    "#sub-dash .hist-mes > b{width:auto;max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}",
     /* fila de risco em duas colunas: metade da altura */
     "#sub-dash ul.risco{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}",
     "@media(max-width:1180px){#sub-dash ul.risco{grid-template-columns:1fr}}",
@@ -162,7 +171,7 @@
   function delta(agora, antes, subirEBom, fmt, base){
     if(agora === null || antes === null) return '<div class="pv-delta">sem base de comparação</div>';
     var d = agora - antes;
-    if(Math.abs(d) < 1e-9) return '<div class="pv-delta">igual ' + base + "</div>";
+    if(fmt(Math.abs(d)) === fmt(0)) return '<div class="pv-delta">igual ' + base + "</div>";
     var bom = subirEBom ? d > 0 : d < 0;
     return '<div class="pv-delta"><b class="' + (bom ? "bom" : "mau") + '">' + (d > 0 ? "▲ " : "▼ ") + fmt(Math.abs(d)) + "</b> " + base + "</div>";
   }
@@ -225,6 +234,8 @@
     var topo = Math.ceil(mx / passo) * passo;
     var x = function(i){ return L + i * (W - L - R) / 7; }, y = function(v){ return T + (1 - v / topo) * (H - T - B); };
     var linha = function(k){ return sem.map(function(s, i){ return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(s[k]).toFixed(1); }).join(""); };
+    var cheia = function(k){ return sem.slice(0, 7).map(function(s, i){ return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(s[k]).toFixed(1); }).join(""); };
+    var parcial = function(k){ return "M" + x(6).toFixed(1) + " " + y(sem[6][k]).toFixed(1) + "L" + x(7).toFixed(1) + " " + y(sem[7][k]).toFixed(1); };
     var grid = "";
     for(var g = 0; g <= topo; g += passo) grid += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(g).toFixed(1) + '" y2="' + y(g).toFixed(1) + '" stroke="var(--pv-traco)" stroke-width="1"/><text x="' + (L - 8) + '" y="' + (y(g) + 4).toFixed(1) + '" text-anchor="end">' + g + "</text>";
     var eixo = sem.map(function(s, i){ return '<text x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + dataCurta(s.ini) + (i === 7 ? " ·parcial" : "") + "</text>"; }).join("");
@@ -238,8 +249,10 @@
     };
     var svg = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Abertos e concluídos nas últimas 8 semanas">' + grid + eixo +
       '<path d="' + linha("ab") + 'L' + x(7).toFixed(1) + " " + y(0).toFixed(1) + "L" + x(0).toFixed(1) + " " + y(0).toFixed(1) + 'Z" fill="var(--pv-ab)" opacity=".10"/>' +
-      '<path d="' + linha("ab") + '" fill="none" stroke="var(--pv-ab)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
-      '<path d="' + linha("fe") + '" fill="none" stroke="var(--pv-co)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+      '<path d="' + cheia("ab") + '" fill="none" stroke="var(--pv-ab)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+      '<path d="' + cheia("fe") + '" fill="none" stroke="var(--pv-co)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+      '<path d="' + parcial("ab") + '" fill="none" stroke="var(--pv-ab)" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round"/>' +
+      '<path d="' + parcial("fe") + '" fill="none" stroke="var(--pv-co)" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round"/>' +
       '<line class="pv-mira" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-width="1" opacity="0"/>' +
       '<circle cx="' + x(7).toFixed(1) + '" cy="' + ya.toFixed(1) + '" r="4.5" fill="var(--pv-ab)" stroke="var(--surface-2)" stroke-width="2"/>' +
       '<circle cx="' + x(7).toFixed(1) + '" cy="' + yc.toFixed(1) + '" r="4.5" fill="var(--pv-co)" stroke="var(--surface-2)" stroke-width="2"/>' +
@@ -248,7 +261,7 @@
     var saldo = sem.reduce(function(a, s){ return a + s.ab - s.fe; }, 0);
     return '<div class="pv-graf" data-pv-sem=\'' + JSON.stringify(sem.map(function(s){ return [dataCurta(s.ini), s.ab, s.fe]; })) + "' data-pv-geo='" + JSON.stringify([L, (W - L - R) / 7, W]) + "'>" + svg + '<div class="pv-dica"></div></div>' +
       '<div class="pv-rodape"><span class="pv-leg"><span style="--c:var(--pv-ab)">Abertos</span><span style="--c:var(--pv-co)">Concluídos</span>' +
-      "<span style=\"--c:transparent\">saldo em 8 semanas: <b style=\"color:" + (saldo > 0 ? "var(--crit)" : "var(--good)") + "\">" + (saldo > 0 ? "+" : "") + saldo + "</b>" + (saldo > 0 ? " (fila crescendo)" : "") + "</span></span>" +
+      "<span style=\"--c:transparent\">tracejado = semana em curso · saldo em 8 semanas: <b style=\"color:" + (saldo > 0 ? "var(--crit)" : "var(--good)") + "\">" + (saldo > 0 ? "+" : "") + saldo + "</b>" + (saldo > 0 ? " (fila crescendo)" : "") + "</span></span>" +
       '<button type="button" class="mini ghost" data-pv-tabela>ver tabela</button></div>';
   };
   /* mira e dica ao passar o mouse sobre o gráfico */
@@ -264,7 +277,8 @@
     dica.innerHTML = "<b>Semana de " + s[0] + (i === 7 ? " (parcial)" : "") + "</b>" +
       '<span class="pv-chave" style="background:var(--pv-ab)"></span>Abertos ' + s[1] + "<br>" +
       '<span class="pv-chave" style="background:var(--pv-co)"></span>Concluídos ' + s[2] + "<br>Saldo " + (sd > 0 ? "+" : "") + sd;
-    dica.style.left = (px * k) + "px"; dica.style.top = "40px"; dica.style.opacity = "1";
+    var meia = dica.offsetWidth / 2 + 4, esq = Math.max(meia, Math.min(r.width - meia, px * k));
+    dica.style.left = esq + "px"; dica.style.top = "4px"; dica.style.opacity = "1";
   });
   document.addEventListener("mouseout", function(ev){
     var g = ev.target.closest && ev.target.closest(".pv-graf"); if(!g || (ev.relatedTarget && g.contains(ev.relatedTarget))) return;
@@ -296,6 +310,7 @@
   function tudo(){
     if(!$("sub-dash") || $("sub-dash").hidden) return;
     arrumarGrade();
+    Array.prototype.forEach.call(dash.querySelectorAll(".hist-mes > b"), function(b){ if(!b.title) b.title = b.textContent; });
     try{ pintarFaixa(); }catch(e){ if(window.console) console.warn("faixa do dashboard:", e); }
   }
   aposPainel.push(tudo);
